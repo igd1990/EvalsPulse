@@ -1,0 +1,41 @@
+// Portable schema: SQLite locally, Postgres in cloud (swap provider + DATABASE_URL).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Source {
+  id     String @id
+  name   String
+  kind   String // arxiv | rss
+  config String @default("{}") // JSON
+  items  Item[]
+}
+
+model Item {
+  id          String    @id @default(cuid())
+  sourceId    String
+  source      Source    @relation(fields: [sourceId], references: [id])
+  externalId  String
+  title       String
+  url         String    @unique
+  summary     String?
+  publishedAt DateTime?
+  fetchedAt   DateTime  @default(now())
+  tags        String    @default("[]") // JSON string array
+  state       ItemState?
+
+  @@unique([sourceId, externalId])
+  @@index([publishedAt])
+}
+
+model ItemState {
+  itemId String    @id
+  item   Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  seenAt DateTime?
+}
