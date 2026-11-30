@@ -1,6 +1,8 @@
 # EvalsPulse
 
-Local-first chronological feed of AI evaluation updates from **arXiv** (papers) and **Google News RSS** (web). Mark items seen, filter by source / unread, and search titles.
+Local-first chronological feed of AI evaluation updates from **arXiv** (papers) and **Google News RSS** (web). Mark items seen, filter by source / unread / **manual labels**, and search titles.
+
+Labels are user-created only (name + optional color) — nothing is auto-tagged on ingest.
 
 Designed so cloud hosting is a deployment swap, not a rewrite.
 
@@ -15,10 +17,16 @@ Designed so cloud hosting is a deployment swap, not a rewrite.
 ```bash
 npm install
 cp .env.example .env   # if needed; defaults to file:./dev.db
-npx prisma migrate dev --name init
+npx prisma migrate dev
 npm run ingest         # pull arXiv + Google News (deduped by URL)
 npm run dev            # http://localhost:3000
 ```
+
+### Labels (manual)
+
+1. In the **Labels** panel, enter a name (optional color) and click **Create**.
+2. On any feed row, click **+ Label** and pick a label (click a chip on the row to remove it).
+3. Click label chips in the filter bar to narrow the timeline (combines with source / seen / search). Right-click a filter chip to delete that label.
 
 ### Useful scripts
 
@@ -50,6 +58,7 @@ Optional local cron:
 - **Adapters** implement `fetchNew()` / `sourceId` / `kind`. New sources never touch the UI.
 - **Dedupe** by canonical URL (and stable `sourceId` + `externalId`).
 - **Seen state** lives in `ItemState`, separate from immutable item rows.
+- **Labels** are `Label` + `ItemLabel` (manual attach/detach only; never assigned on ingest).
 - **Relevance** uses keyword filters on ingest (benchmark, evaluation, MMLU, HELM, …).
 
 ## SQLite → Postgres (cloud)
@@ -65,6 +74,7 @@ No app rewrite required — same schema shape and adapters.
 
 - X / Twitter
 - Email, Slack, digests
+- Auto-tagging / LLM labels
 - LLM summarization / ranking
 - Auth / multi-user accounts
 

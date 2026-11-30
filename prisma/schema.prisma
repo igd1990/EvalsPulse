@@ -18,17 +18,18 @@ model Source {
 }
 
 model Item {
-  id          String    @id @default(cuid())
+  id          String     @id @default(cuid())
   sourceId    String
-  source      Source    @relation(fields: [sourceId], references: [id])
+  source      Source     @relation(fields: [sourceId], references: [id])
   externalId  String
   title       String
-  url         String    @unique
+  url         String     @unique
   summary     String?
   publishedAt DateTime?
-  fetchedAt   DateTime  @default(now())
-  tags        String    @default("[]") // JSON string array
+  fetchedAt   DateTime   @default(now())
+  tags        String     @default("[]") // JSON string array (ingest keywords; not user labels)
   state       ItemState?
+  itemLabels  ItemLabel[]
 
   @@unique([sourceId, externalId])
   @@index([publishedAt])
@@ -38,4 +39,24 @@ model ItemState {
   itemId String    @id
   item   Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
   seenAt DateTime?
+}
+
+/// Manual user labels only — never auto-assigned on ingest.
+model Label {
+  id         String      @id @default(cuid())
+  name       String      @unique
+  color      String? // optional CSS hex, e.g. #0f7a5a
+  createdAt  DateTime    @default(now())
+  itemLabels ItemLabel[]
+}
+
+model ItemLabel {
+  itemId    String
+  labelId   String
+  item      Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  label     Label    @relation(fields: [labelId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([itemId, labelId])
+  @@index([labelId])
 }

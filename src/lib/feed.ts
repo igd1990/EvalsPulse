@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { toLabelDTO, type LabelDTO } from "@/lib/label-utils";
 import type { Prisma } from "@prisma/client";
 
 export type FeedSourceFilter = "all" | "arxiv" | "google-news";
@@ -8,6 +9,8 @@ export type FeedQuery = {
   source?: FeedSourceFilter;
   seen?: FeedSeenFilter;
   q?: string;
+  /** When set, return items that have at least one of these label ids. */
+  labelIds?: string[];
   limit?: number;
 };
 
@@ -22,6 +25,7 @@ export type FeedItemDTO = {
   sourceName: string;
   sourceKind: string;
   tags: string[];
+  labels: LabelDTO[];
   seen: boolean;
   seenAt: string | null;
 };
@@ -30,6 +34,7 @@ export async function queryFeed(query: FeedQuery = {}): Promise<FeedItemDTO[]> {
   const source = query.source ?? "all";
   const seen = query.seen ?? "all";
   const q = (query.q ?? "").trim();
+  const labelIds = (query.labelIds ?? []).filter(Boolean);
   const limit = Math.min(Math.max(query.limit ?? 100, 1), 200);
 
   const where: Prisma.ItemWhereInput = {};
@@ -52,9 +57,19 @@ export async function queryFeed(query: FeedQuery = {}): Promise<FeedItemDTO[]> {
     ];
   }
 
+  if (labelIds.length > 0) {
+    where.itemLabels = {
+      some: { labelId: { in: labelIds } },
+    };
+  }
+
   const rows = await prisma.item.findMany({
     where,
-    include: { source: true, state: true },
+    include: {
+      source: true,
+      state: true,
+      itemLabels: { include: { label: true } },
+    },
     orderBy: [{ publishedAt: "desc" }, { fetchedAt: "desc" }],
     take: limit,
   });
@@ -70,6 +85,9 @@ export async function queryFeed(query: FeedQuery = {}): Promise<FeedItemDTO[]> {
     sourceName: row.source.name,
     sourceKind: row.source.kind,
     tags: safeParseTags(row.tags),
+    labels: row.itemLabels
+      .map((il) => toLabelDTO(il.label))
+      .sort((a, b) => a.name.localeCompare(b.name)),
     seen: Boolean(row.state?.seenAt),
     seenAt: row.state?.seenAt?.toISOString() ?? null,
   }));

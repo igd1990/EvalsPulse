@@ -7,14 +7,23 @@ import {
 
 export const dynamic = "force-dynamic";
 
+function parseLabelIds(searchParams: URLSearchParams): string[] {
+  const multi = searchParams.getAll("label").concat(searchParams.getAll("labels"));
+  const joined = searchParams.get("labelIds");
+  const raw = [...multi];
+  if (joined) raw.push(...joined.split(","));
+  return [...new Set(raw.map((s) => s.trim()).filter(Boolean))];
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
   const source = (searchParams.get("source") ?? "all") as FeedSourceFilter;
   const seen = (searchParams.get("seen") ?? "all") as FeedSeenFilter;
   const q = searchParams.get("q") ?? "";
+  const labelIds = parseLabelIds(searchParams);
 
   try {
-    const items = await queryFeed({ source, seen, q });
+    const items = await queryFeed({ source, seen, q, labelIds });
     return NextResponse.json({ items });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
