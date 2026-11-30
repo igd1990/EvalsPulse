@@ -49,10 +49,11 @@ export async function attachLabel(
   ]);
   if (!item || !label) return null;
 
+  // User attach always wins as manual (upgrades a prior auto row).
   await prisma.itemLabel.upsert({
     where: { itemId_labelId: { itemId, labelId } },
-    create: { itemId, labelId },
-    update: {},
+    create: { itemId, labelId, origin: "manual" },
+    update: { origin: "manual" },
   });
 
   return { itemId, label: toLabelDTO(label) };

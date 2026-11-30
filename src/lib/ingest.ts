@@ -1,3 +1,4 @@
+import { autoLabelItems, type AutoLabelRunResult } from "@/lib/auto-label";
 import { prisma } from "@/lib/db/prisma";
 import { adapters } from "@/lib/sources";
 import { canonicalizeUrl, type NormalizedItem } from "@/lib/sources/types";
@@ -8,6 +9,11 @@ export type IngestResult = {
   inserted: number;
   skipped: number;
   error?: string;
+};
+
+export type IngestWithLabelsResult = {
+  ingest: IngestResult[];
+  autoLabel?: AutoLabelRunResult;
 };
 
 async function ensureSources() {
@@ -31,14 +37,14 @@ async function ensureSources() {
 async function upsertItem(
   sourceId: string,
   item: NormalizedItem,
-): Promise<"inserted" | "skipped"> {
+): Promise<{ outcome: "inserted" | "skipped"; itemId?: string }> {
   const url = canonicalizeUrl(item.url);
 
   const existingByUrl = await prisma.item.findUnique({ where: { url } });
-  if (existingByUrl) return "skipped";
+  if (existingByUrl) return { outcome: "skipped" };
 
   try {
-    await prisma.item.create({
+    const created = await prisma.item.create({
       data: {
         sourceId,
         externalId: item.externalId,
@@ -50,7 +56,7 @@ async function upsertItem(
         state: { create: { seenAt: null } },
       },
     });
-    return "inserted";
+    return { outcome: "inserted", itemId: created.id };
   } catch (err) {
     // Unique constraint race (url or sourceId+externalId)
     const message = err instanceof Error ? err.message : String(err);
@@ -58,7 +64,7 @@ async function upsertItem(
       message.includes("Unique constraint") ||
       message.includes("UNIQUE constraint")
     ) {
-      return "skipped";
+      return { outcome: "skipped" };
     }
     throw err;
   }
@@ -67,12 +73,26 @@ async function upsertItem(
 export async function runIngest(
   sourceFilter?: string,
 ): Promise<IngestResult[]> {
+  const { ingest } = await runIngestAndLabel(sourceFilter, { label: false });
+  return ingest;
+}
+
+/**
+ * Fetch + dedupe items, then (by default) auto-label newly inserted rows
+ * in-process via OpenAI when OPENAI_API_KEY is set.
+ */
+export async function runIngestAndLabel(
+  sourceFilter?: string,
+  options: { label?: boolean } = {},
+): Promise<IngestWithLabelsResult> {
+  const shouldLabel = options.label !== false;
   await ensureSources();
   const selected = sourceFilter
     ? adapters.filter((a) => a.sourceId === sourceFilter)
     : adapters;
 
   const results: IngestResult[] = [];
+  const insertedIds: string[] = [];
 
   for (const adapter of selected) {
     const result: IngestResult = {
@@ -85,9 +105,13 @@ export async function runIngest(
       const items = await adapter.fetchNew();
       result.fetched = items.length;
       for (const item of items) {
-        const outcome = await upsertItem(adapter.sourceId, item);
-        if (outcome === "inserted") result.inserted += 1;
-        else result.skipped += 1;
+        const { outcome, itemId } = await upsertItem(adapter.sourceId, item);
+        if (outcome === "inserted") {
+          result.inserted += 1;
+          if (itemId) insertedIds.push(itemId);
+        } else {
+          result.skipped += 1;
+        }
       }
     } catch (err) {
       result.error = err instanceof Error ? err.message : String(err);
@@ -95,5 +119,10 @@ export async function runIngest(
     results.push(result);
   }
 
-  return results;
+  let autoLabel: AutoLabelRunResult | undefined;
+  if (shouldLabel && insertedIds.length > 0) {
+    autoLabel = await autoLabelItems(insertedIds);
+  }
+
+  return { ingest: results, autoLabel };
 }

@@ -1,17 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { runIngest } from "@/lib/ingest";
+import { runIngestAndLabel } from "@/lib/ingest";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Manual refresh endpoint — same logic as `npm run ingest`. */
+/** Manual refresh endpoint — same logic as `npm run ingest` (includes auto-label). */
 export async function POST(req: NextRequest) {
   const source = req.nextUrl.searchParams.get("source") ?? undefined;
   try {
-    const results = await runIngest(source || undefined);
-    const failed = results.some((r) => r.error);
+    const { ingest, autoLabel } = await runIngestAndLabel(
+      source || undefined,
+    );
+    const failed =
+      ingest.some((r) => r.error) || Boolean(autoLabel && autoLabel.errors > 0);
     return NextResponse.json(
-      { ok: !failed, results },
+      { ok: !failed, results: ingest, autoLabel: autoLabel ?? null },
       { status: failed ? 207 : 200 },
     );
   } catch (err) {

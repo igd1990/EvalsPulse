@@ -1,7 +1,7 @@
 /**
- * Upsert the manual label taxonomy into SQLite.
+ * Upsert the label taxonomy into SQLite.
  * Creates missing taxonomy labels; leaves other user labels untouched.
- * Does not assign labels to items.
+ * Does not assign labels to items (LLM / manual attach does that).
  */
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";

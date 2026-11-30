@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "ingest": "tsx scripts/ingest.ts",
+    "label": "tsx scripts/label.ts",
     "db:seed": "tsx scripts/seed-labels.ts",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
@@ -18,6 +19,7 @@
     "date-fns": "^4.4.0",
     "dotenv": "^18.0.10",
     "next": "^16.4.6",
+    "openai": "^7.65.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "rss-parser": "^3.13.0"

@@ -1,6 +1,7 @@
 /**
- * Manual label taxonomy for EvalsPulse.
- * Seeded into `Label` rows only — never auto-assigned to items.
+ * Label taxonomy for EvalsPulse.
+ * Seeded into `Label` rows; LLM auto-labeling may assign only these names
+ * (plus any user-created labels attached manually).
  */
 
 export type TaxonomyGroup = "type" | "grader" | "domain" | "traits";
