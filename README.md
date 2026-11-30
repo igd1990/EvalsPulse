@@ -3,6 +3,7 @@
 Local-first chronological feed of AI evaluation updates from **arXiv** (papers) and **Google News RSS** (web). Mark items seen, filter by source / unread / **manual labels**, and search titles.
 
 Labels are user-created only (name + optional color) — nothing is auto-tagged on ingest.
+A seed script installs a suggested **manual** taxonomy (`type:…`, `grader:…`, `domain:…`, `traits:…`); you still attach labels to items yourself.
 
 Designed so cloud hosting is a deployment swap, not a rewrite.
 
@@ -18,21 +19,35 @@ Designed so cloud hosting is a deployment swap, not a rewrite.
 npm install
 cp .env.example .env   # if needed; defaults to file:./dev.db
 npx prisma migrate dev
+npm run db:seed        # upsert manual taxonomy labels (no item tagging)
 npm run ingest         # pull arXiv + Google News (deduped by URL)
 npm run dev            # http://localhost:3000
 ```
 
 ### Labels (manual)
 
-1. In the **Labels** panel, enter a name (optional color) and click **Create**.
-2. On any feed row, click **+ Label** and pick a label (click a chip on the row to remove it).
-3. Click label chips in the filter bar to narrow the timeline (combines with source / seen / search). Right-click a filter chip to delete that label.
+1. Run `npm run db:seed` (or `npx prisma db seed`) to upsert the taxonomy below — creates missing labels only; your custom labels stay.
+2. In the **Labels** panel, create extra labels if you want (optional color).
+3. On any feed row, click **+ Label** and pick a label (click a chip on the row to remove it).
+4. Click label chips in the filter bar to narrow the timeline (combines with source / seen / search). Right-click a filter chip to delete that label.
+
+**Seeded taxonomy** (namespaced `group:slug`; distinct color per group):
+
+| Group | Labels |
+| --- | --- |
+| `type` | `benchmark`, `eval-critique`, `methodology`, `leaderboard/news` |
+| `grader` | `execution`, `simulation`, `rubric-judge`, `label-free` |
+| `domain` | `code`, `agents`, `reasoning`, `science`, `safety`, `systems`, `retrieval`, `voice/multimodal` |
+| `traits` | `decomposed-scoring`, `refreshable`, `human-validated` |
+
+Display names look like `type:eval-critique`. Nothing in ingest or seed assigns these to items.
 
 ### Useful scripts
 
 | Script | Purpose |
 | --- | --- |
 | `npm run dev` | Next.js dev server |
+| `npm run db:seed` | Upsert taxonomy labels (manual; no item tagging) |
 | `npm run ingest` | Fetch + normalize + dedupe into SQLite |
 | `npm run ingest -- arxiv` | Only arXiv |
 | `npm run ingest -- google-news` | Only Google News |
@@ -58,7 +73,7 @@ Optional local cron:
 - **Adapters** implement `fetchNew()` / `sourceId` / `kind`. New sources never touch the UI.
 - **Dedupe** by canonical URL (and stable `sourceId` + `externalId`).
 - **Seen state** lives in `ItemState`, separate from immutable item rows.
-- **Labels** are `Label` + `ItemLabel` (manual attach/detach only; never assigned on ingest).
+- **Labels** are `Label` + `ItemLabel` (manual attach/detach only; never assigned on ingest). Taxonomy seed: `npm run db:seed`.
 - **Relevance** uses keyword filters on ingest (benchmark, evaluation, MMLU, HELM, …).
 
 ## SQLite → Postgres (cloud)
