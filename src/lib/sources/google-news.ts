@@ -5,6 +5,7 @@ import {
   type NormalizedItem,
   type SourceAdapter,
 } from "@/lib/sources/types";
+import { SUMMARY_STORE_MAX } from "@/lib/text-limits";
 
 const FEED_URL =
   "https://news.google.com/rss/search?q=" +
@@ -45,7 +46,7 @@ export const googleNewsAdapter: SourceAdapter = {
         .replace(/<[^>]+>/g, "")
         .replace(/\s+/g, " ")
         .trim()
-        .slice(0, 600);
+        .slice(0, SUMMARY_STORE_MAX);
 
       if (
         !isEvalsRelevant({

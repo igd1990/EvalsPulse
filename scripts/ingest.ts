@@ -4,11 +4,11 @@ import { runIngestAndLabel } from "../src/lib/ingest";
 async function main() {
   const source = process.argv[2]; // optional: arxiv | google-news
   console.log("Ingesting EvalsPulse…");
-  const { ingest, autoLabel } = await runIngestAndLabel(source);
+  const { ingest, autoLabel, summarize } = await runIngestAndLabel(source);
   for (const r of ingest) {
     const status = r.error
       ? `ERROR ${r.error}`
-      : `fetched=${r.fetched} inserted=${r.inserted} skipped=${r.skipped}`;
+      : `fetched=${r.fetched} inserted=${r.inserted} refreshed=${r.refreshed} skipped=${r.skipped}`;
     console.log(`  [${r.sourceId}] ${status}`);
   }
 
@@ -30,11 +30,32 @@ async function main() {
       }
     }
   } else {
-    console.log("Auto-label: no new items to label");
+    console.log("Auto-label: no new/refreshed items to label");
+  }
+
+  if (summarize) {
+    if (summarize.skippedReason) {
+      console.log(`Summarize: ${summarize.skippedReason}`);
+    } else {
+      console.log(
+        `Summarize: attempted=${summarize.attempted} summarized=${summarize.summarized} skipped=${summarize.skipped} errors=${summarize.errors}`,
+      );
+      for (const r of summarize.results) {
+        if (r.status === "summarized") {
+          console.log(`  [summarized] ${r.itemId}`);
+        } else if (r.status === "error") {
+          console.log(`  [error] ${r.itemId}: ${r.error}`);
+        }
+      }
+    }
+  } else {
+    console.log("Summarize: no new/refreshed items to summarize");
   }
 
   const failed =
-    ingest.some((r) => r.error) || Boolean(autoLabel && autoLabel.errors > 0);
+    ingest.some((r) => r.error) ||
+    Boolean(autoLabel && autoLabel.errors > 0) ||
+    Boolean(summarize && summarize.errors > 0);
   process.exit(failed ? 1 : 0);
 }
 

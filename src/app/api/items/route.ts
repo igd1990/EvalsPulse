@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   queryFeed,
+  queryWeeklyHighlights,
   type FeedSeenFilter,
   type FeedSourceFilter,
 } from "@/lib/feed";
@@ -21,12 +22,21 @@ export async function GET(req: NextRequest) {
   const seen = (searchParams.get("seen") ?? "all") as FeedSeenFilter;
   const q = searchParams.get("q") ?? "";
   const labelIds = parseLabelIds(searchParams);
+  const includeHighlights = searchParams.get("highlights") !== "0";
 
   try {
-    const items = await queryFeed({ source, seen, q, labelIds });
-    return NextResponse.json({ items });
+    const [items, highlights] = await Promise.all([
+      queryFeed({ source, seen, q, labelIds }),
+      includeHighlights
+        ? queryWeeklyHighlights(source)
+        : Promise.resolve(null),
+    ]);
+    return NextResponse.json({ items, highlights });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message, items: [] }, { status: 500 });
+    return NextResponse.json(
+      { error: message, items: [], highlights: null },
+      { status: 500 },
+    );
   }
 }

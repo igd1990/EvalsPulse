@@ -1,5 +1,5 @@
 import { FeedApp } from "@/components/FeedApp";
-import { queryFeed } from "@/lib/feed";
+import { queryFeed, queryWeeklyHighlights } from "@/lib/feed";
 import { listLabels } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
@@ -7,12 +7,15 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   let initialItems: Awaited<ReturnType<typeof queryFeed>> = [];
   let initialLabels: Awaited<ReturnType<typeof listLabels>> = [];
+  let initialHighlights: Awaited<ReturnType<typeof queryWeeklyHighlights>> | null =
+    null;
   let initialError: string | null = null;
 
   try {
-    [initialItems, initialLabels] = await Promise.all([
+    [initialItems, initialLabels, initialHighlights] = await Promise.all([
       queryFeed({ seen: "unread" }),
       listLabels(),
+      queryWeeklyHighlights("all"),
     ]);
   } catch (err) {
     initialError =
@@ -25,6 +28,7 @@ export default async function HomePage() {
     <FeedApp
       initialItems={initialItems}
       initialLabels={initialLabels}
+      initialHighlights={initialHighlights}
       initialError={initialError}
     />
   );

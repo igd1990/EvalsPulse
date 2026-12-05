@@ -24,18 +24,23 @@ model Item {
   externalId    String
   title         String
   url           String     @unique
-  summary       String?
+  summary       String? // Fuller abstract / snippet from the source
+  /// Optional 1–2 sentence LLM blurb (gpt-4o-mini); UI falls back to truncated summary.
+  aiSummary     String?
   publishedAt   DateTime?
   fetchedAt     DateTime   @default(now())
   tags          String     @default("[]") // JSON string array (ingest keywords; not user labels)
   /// Set when LLM auto-labeling last completed (success or empty suggestions).
   autoLabeledAt DateTime?
+  /// Set when LLM short-summary last completed (success).
+  aiSummarizedAt DateTime?
   state         ItemState?
   itemLabels    ItemLabel[]
 
   @@unique([sourceId, externalId])
   @@index([publishedAt])
   @@index([autoLabeledAt])
+  @@index([aiSummarizedAt])
 }
 
 model ItemState {

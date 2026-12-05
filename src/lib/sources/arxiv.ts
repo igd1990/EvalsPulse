@@ -4,6 +4,7 @@ import {
   type NormalizedItem,
   type SourceAdapter,
 } from "@/lib/sources/types";
+import { SUMMARY_STORE_MAX } from "@/lib/text-limits";
 
 const ARXIV_API =
   "http://export.arxiv.org/api/query" +
@@ -58,7 +59,7 @@ function parseAtom(xml: string): NormalizedItem[] {
       externalId: arxivId.replace(/v\d+$/, ""),
       title,
       url: absUrl,
-      summary: summary.slice(0, 600),
+      summary: summary.slice(0, SUMMARY_STORE_MAX),
       publishedAt: published ? new Date(published) : null,
       tags: ["papers", ...categories.filter(Boolean).slice(0, 4)],
     });
@@ -115,7 +116,7 @@ function parseAtomNode(xml: string): NormalizedItem[] {
       externalId: arxivId.replace(/v\d+$/, ""),
       title,
       url: absUrl,
-      summary: summary.slice(0, 600),
+      summary: summary.slice(0, SUMMARY_STORE_MAX),
       publishedAt: published ? new Date(published) : null,
       tags: ["papers", ...categories.filter(Boolean).slice(0, 4)],
     });

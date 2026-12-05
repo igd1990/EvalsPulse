@@ -7,26 +7,214 @@ import {
   useTransition,
   type FormEvent,
 } from "react";
-import type { FeedItemDTO, FeedSeenFilter, FeedSourceFilter } from "@/lib/feed";
+import type {
+  FeedItemDTO,
+  FeedSeenFilter,
+  FeedSourceFilter,
+  WeeklyHighlightsDTO,
+} from "@/lib/feed";
 import {
   labelColorOrDefault,
   type LabelDTO,
 } from "@/lib/label-utils";
+import { truncateSummary } from "@/lib/text-limits";
 import { relativeTime } from "@/lib/time";
 
 type Props = {
   initialItems: FeedItemDTO[];
   initialLabels?: LabelDTO[];
+  initialHighlights?: WeeklyHighlightsDTO | null;
   initialError?: string | null;
 };
+
+function ItemSummary({ item }: { item: FeedItemDTO }) {
+  const [expanded, setExpanded] = useState(false);
+  const full = (item.summary ?? "").trim();
+  const ai = (item.aiSummary ?? "").trim();
+
+  if (!full && !ai) return null;
+
+  // Prefer AI blurb as the collapsed lead; expand reveals the fuller abstract.
+  if (ai) {
+    const showMore = Boolean(full && full !== ai);
+    return (
+      <div className="row-summary">
+        <p className="row-snippet">{ai}</p>
+        {showMore && expanded ? (
+          <p className="row-snippet-full">{full}</p>
+        ) : null}
+        {showMore ? (
+          <button
+            type="button"
+            className="show-more"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+          >
+            {expanded ? "Show less" : "Show more"}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  const { blurb, truncated } = truncateSummary(full, 420);
+  return (
+    <div className="row-summary">
+      <p className={expanded ? "row-snippet-full" : "row-snippet"}>
+        {expanded ? full : blurb}
+      </p>
+      {truncated ? (
+        <button
+          type="button"
+          className="show-more"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function FeedRow({
+  item,
+  labels,
+  openPickerId,
+  setOpenPickerId,
+  onToggleSeen,
+  onAttach,
+  onDetach,
+}: {
+  item: FeedItemDTO;
+  labels: LabelDTO[];
+  openPickerId: string | null;
+  setOpenPickerId: (id: string | null) => void;
+  onToggleSeen: (item: FeedItemDTO) => void;
+  onAttach: (item: FeedItemDTO, label: LabelDTO) => void;
+  onDetach: (item: FeedItemDTO, labelId: string) => void;
+}) {
+  return (
+    <li className={item.seen ? "row seen" : "row"}>
+      <div className="row-meta">
+        <span
+          className={item.sourceId === "arxiv" ? "badge papers" : "badge web"}
+        >
+          {item.sourceId === "arxiv" ? "Papers" : "Web"}
+        </span>
+        <time dateTime={item.publishedAt ?? item.fetchedAt}>
+          {relativeTime(item.publishedAt ?? item.fetchedAt)}
+        </time>
+      </div>
+      <a
+        className="row-title"
+        href={item.url}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {item.title}
+      </a>
+      <ItemSummary item={item} />
+      <div className="row-labels">
+        {item.labels.map((label) => {
+          const color = labelColorOrDefault(label.color);
+          return (
+            <button
+              key={label.id}
+              type="button"
+              className="item-label"
+              style={{ ["--label-color" as string]: color }}
+              onClick={() => onDetach(item, label.id)}
+              title={`Remove “${label.name}”`}
+            >
+              <span className="label-swatch" aria-hidden />
+              {label.name}
+              <span className="item-label-x" aria-hidden>
+                ×
+              </span>
+            </button>
+          );
+        })}
+        <div className="label-picker-wrap">
+          <button
+            type="button"
+            className="btn-ghost label-add"
+            onClick={() =>
+              setOpenPickerId(openPickerId === item.id ? null : item.id)
+            }
+            aria-expanded={openPickerId === item.id}
+          >
+            + Label
+          </button>
+          {openPickerId === item.id ? (
+            <div className="label-picker" role="listbox">
+              {labels.length === 0 ? (
+                <p className="label-picker-empty">
+                  Create a label above first.
+                </p>
+              ) : (
+                labels.map((label) => {
+                  const attached = item.labels.some((l) => l.id === label.id);
+                  const color = labelColorOrDefault(label.color);
+                  return (
+                    <button
+                      key={label.id}
+                      type="button"
+                      role="option"
+                      aria-selected={attached}
+                      className={
+                        attached
+                          ? "label-picker-option attached"
+                          : "label-picker-option"
+                      }
+                      style={{
+                        ["--label-color" as string]: color,
+                      }}
+                      disabled={attached}
+                      onClick={() => onAttach(item, label)}
+                    >
+                      <span className="label-swatch" aria-hidden />
+                      {label.name}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <div className="row-actions">
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() => onToggleSeen(item)}
+        >
+          {item.seen ? "Mark unread" : "Mark seen"}
+        </button>
+        <a
+          className="out-link"
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open ↗
+        </a>
+      </div>
+    </li>
+  );
+}
 
 export function FeedApp({
   initialItems,
   initialLabels = [],
+  initialHighlights = null,
   initialError,
 }: Props) {
   const [items, setItems] = useState(initialItems);
   const [labels, setLabels] = useState(initialLabels);
+  const [highlights, setHighlights] = useState<WeeklyHighlightsDTO | null>(
+    initialHighlights,
+  );
   const [source, setSource] = useState<FeedSourceFilter>("all");
   const [seen, setSeen] = useState<FeedSeenFilter>("unread");
   const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
@@ -64,6 +252,9 @@ export function FeedApp({
       }
       setError(null);
       setItems(data.items as FeedItemDTO[]);
+      if (data.highlights) {
+        setHighlights(data.highlights as WeeklyHighlightsDTO);
+      }
     },
     [],
   );
@@ -138,6 +329,17 @@ export function FeedApp({
           labels: item.labels.filter((l) => l.id !== label.id),
         })),
       );
+      setHighlights((prev) =>
+        prev
+          ? {
+              ...prev,
+              picks: prev.picks.map((item) => ({
+                ...item,
+                labels: item.labels.filter((l) => l.id !== label.id),
+              })),
+            }
+          : prev,
+      );
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete label");
@@ -151,17 +353,18 @@ export function FeedApp({
       setOpenPickerId(null);
       return;
     }
-    setItems((prev) =>
-      prev.map((row) =>
-        row.id === item.id
-          ? {
-              ...row,
-              labels: [...row.labels, label].sort((a, b) =>
-                a.name.localeCompare(b.name),
-              ),
-            }
-          : row,
-      ),
+    const patch = (row: FeedItemDTO) =>
+      row.id === item.id
+        ? {
+            ...row,
+            labels: [...row.labels, label].sort((a, b) =>
+              a.name.localeCompare(b.name),
+            ),
+          }
+        : row;
+    setItems((prev) => prev.map(patch));
+    setHighlights((prev) =>
+      prev ? { ...prev, picks: prev.picks.map(patch) } : prev,
     );
     setOpenPickerId(null);
     try {
@@ -172,14 +375,6 @@ export function FeedApp({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed to add label");
-      // If a label filter is active and this item wouldn't match after… it already has a selected label or none selected.
-      if (
-        selectedLabelIds.length > 0 &&
-        !selectedLabelIds.includes(label.id) &&
-        !item.labels.some((l) => selectedLabelIds.includes(l.id))
-      ) {
-        // Item still wouldn't appear under current filter — leave it; filter reload handles consistency.
-      }
     } catch (err) {
       setItems((prev) =>
         prev.map((row) => (row.id === item.id ? item : row)),
@@ -190,12 +385,13 @@ export function FeedApp({
 
   async function detachLabelFromItem(item: FeedItemDTO, labelId: string) {
     const previous = item;
-    setItems((prev) =>
-      prev.map((row) =>
-        row.id === item.id
-          ? { ...row, labels: row.labels.filter((l) => l.id !== labelId) }
-          : row,
-      ),
+    const patch = (row: FeedItemDTO) =>
+      row.id === item.id
+        ? { ...row, labels: row.labels.filter((l) => l.id !== labelId) }
+        : row;
+    setItems((prev) => prev.map(patch));
+    setHighlights((prev) =>
+      prev ? { ...prev, picks: prev.picks.map(patch) } : prev,
     );
     try {
       const res = await fetch(
@@ -222,16 +418,17 @@ export function FeedApp({
 
   async function toggleSeen(item: FeedItemDTO) {
     const nextSeen = !item.seen;
-    setItems((prev) =>
-      prev.map((row) =>
-        row.id === item.id
-          ? {
-              ...row,
-              seen: nextSeen,
-              seenAt: nextSeen ? new Date().toISOString() : null,
-            }
-          : row,
-      ),
+    const patch = (row: FeedItemDTO) =>
+      row.id === item.id
+        ? {
+            ...row,
+            seen: nextSeen,
+            seenAt: nextSeen ? new Date().toISOString() : null,
+          }
+        : row;
+    setItems((prev) => prev.map(patch));
+    setHighlights((prev) =>
+      prev ? { ...prev, picks: prev.picks.map(patch) } : prev,
     );
 
     try {
@@ -269,13 +466,24 @@ export function FeedApp({
             sourceId: string;
             inserted: number;
             skipped: number;
+            refreshed?: number;
             error?: string;
           }) =>
             r.error
               ? `${r.sourceId}: error`
-              : `${r.sourceId}: +${r.inserted}`,
+              : `${r.sourceId}: +${r.inserted}` +
+                (r.refreshed ? ` ~${r.refreshed}` : ""),
         );
-        setIngestMsg(parts.join(" · ") || "Refresh complete");
+        const extra: string[] = [];
+        if (data.summarize?.summarized) {
+          extra.push(`${data.summarize.summarized} summarized`);
+        } else if (data.summarize?.skippedReason) {
+          extra.push("summaries skipped (no key)");
+        }
+        setIngestMsg(
+          [...parts, ...extra].filter(Boolean).join(" · ") ||
+            "Refresh complete",
+        );
       }
       await Promise.all([
         load({ source, seen, q, labelIds: selectedLabelIds }),
@@ -287,6 +495,17 @@ export function FeedApp({
       setRefreshing(false);
     }
   }
+
+  const rowProps = {
+    labels,
+    openPickerId,
+    setOpenPickerId,
+    onToggleSeen: (item: FeedItemDTO) => void toggleSeen(item),
+    onAttach: (item: FeedItemDTO, label: LabelDTO) =>
+      void attachLabelToItem(item, label),
+    onDetach: (item: FeedItemDTO, labelId: string) =>
+      void detachLabelFromItem(item, labelId),
+  };
 
   return (
     <div className="feed-shell">
@@ -443,7 +662,30 @@ export function FeedApp({
         </p>
       ) : null}
 
+      {highlights && highlights.totalCount > 0 ? (
+        <section className="weekly" aria-label="This week">
+          <div className="weekly-head">
+            <h2 className="weekly-title">This week</h2>
+            <p className="weekly-copy">
+              {highlights.totalCount} new item
+              {highlights.totalCount === 1 ? "" : "s"} in the current calendar
+              week (Mon–Sun). Top picks prefer{" "}
+              <code>type:benchmark</code> / <code>type:eval-critique</code>.
+            </p>
+          </div>
+          <ul className="weekly-list">
+            {highlights.picks.map((item) => (
+              <FeedRow key={`hi-${item.id}`} item={item} {...rowProps} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section className="timeline" aria-busy={pending || refreshing}>
+        <div className="timeline-head">
+          <h2 className="timeline-title">Timeline</h2>
+          <p className="timeline-copy">Newest first — filters apply here.</p>
+        </div>
         {items.length === 0 ? (
           <div className="empty">
             <p className="empty-title">EvalsPulse is quiet</p>
@@ -458,127 +700,7 @@ export function FeedApp({
         ) : (
           <ul className="timeline-list">
             {items.map((item) => (
-              <li
-                key={item.id}
-                className={item.seen ? "row seen" : "row"}
-              >
-                <div className="row-meta">
-                  <span
-                    className={
-                      item.sourceId === "arxiv"
-                        ? "badge papers"
-                        : "badge web"
-                    }
-                  >
-                    {item.sourceId === "arxiv" ? "Papers" : "Web"}
-                  </span>
-                  <time dateTime={item.publishedAt ?? item.fetchedAt}>
-                    {relativeTime(item.publishedAt ?? item.fetchedAt)}
-                  </time>
-                </div>
-                <a
-                  className="row-title"
-                  href={item.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {item.title}
-                </a>
-                {item.summary ? (
-                  <p className="row-snippet">{item.summary}</p>
-                ) : null}
-                <div className="row-labels">
-                  {item.labels.map((label) => {
-                    const color = labelColorOrDefault(label.color);
-                    return (
-                      <button
-                        key={label.id}
-                        type="button"
-                        className="item-label"
-                        style={{ ["--label-color" as string]: color }}
-                        onClick={() => void detachLabelFromItem(item, label.id)}
-                        title={`Remove “${label.name}”`}
-                      >
-                        <span className="label-swatch" aria-hidden />
-                        {label.name}
-                        <span className="item-label-x" aria-hidden>
-                          ×
-                        </span>
-                      </button>
-                    );
-                  })}
-                  <div className="label-picker-wrap">
-                    <button
-                      type="button"
-                      className="btn-ghost label-add"
-                      onClick={() =>
-                        setOpenPickerId((cur) =>
-                          cur === item.id ? null : item.id,
-                        )
-                      }
-                      aria-expanded={openPickerId === item.id}
-                    >
-                      + Label
-                    </button>
-                    {openPickerId === item.id ? (
-                      <div className="label-picker" role="listbox">
-                        {labels.length === 0 ? (
-                          <p className="label-picker-empty">
-                            Create a label above first.
-                          </p>
-                        ) : (
-                          labels.map((label) => {
-                            const attached = item.labels.some(
-                              (l) => l.id === label.id,
-                            );
-                            const color = labelColorOrDefault(label.color);
-                            return (
-                              <button
-                                key={label.id}
-                                type="button"
-                                role="option"
-                                aria-selected={attached}
-                                className={
-                                  attached
-                                    ? "label-picker-option attached"
-                                    : "label-picker-option"
-                                }
-                                style={{
-                                  ["--label-color" as string]: color,
-                                }}
-                                disabled={attached}
-                                onClick={() =>
-                                  void attachLabelToItem(item, label)
-                                }
-                              >
-                                <span className="label-swatch" aria-hidden />
-                                {label.name}
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    onClick={() => void toggleSeen(item)}
-                  >
-                    {item.seen ? "Mark unread" : "Mark seen"}
-                  </button>
-                  <a
-                    className="out-link"
-                    href={item.url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open ↗
-                  </a>
-                </div>
-              </li>
+              <FeedRow key={item.id} item={item} {...rowProps} />
             ))}
           </ul>
         )}

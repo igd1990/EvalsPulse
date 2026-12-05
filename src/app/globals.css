@@ -482,15 +482,84 @@ code {
   text-underline-offset: 3px;
 }
 
-.row-snippet {
-  margin: 0.45rem 0 0;
+.weekly {
+  margin-top: 1.35rem;
+  padding: 1rem 0 0.25rem;
+  border-top: 1px solid var(--line);
+  animation: fade-in 0.55s ease 0.22s both;
+}
+
+.weekly-head,
+.timeline-head {
+  margin-bottom: 0.35rem;
+}
+
+.weekly-title,
+.timeline-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+
+.weekly-copy,
+.timeline-copy {
+  margin: 0.25rem 0 0.55rem;
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+  line-height: 1.45;
+  max-width: 52ch;
+}
+
+.weekly-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.weekly-list .row {
+  background: linear-gradient(
+    90deg,
+    rgba(15, 122, 90, 0.05),
+    transparent 55%
+  );
+}
+
+.row-summary {
+  margin-top: 0.45rem;
+}
+
+.row-snippet,
+.row-snippet-full {
+  margin: 0;
   color: var(--ink-soft);
   font-size: 0.94rem;
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  line-height: 1.55;
+}
+
+.row-snippet-full {
+  margin-top: 0.55rem;
+  white-space: pre-wrap;
+}
+
+.show-more {
+  appearance: none;
+  margin-top: 0.35rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--signal-deep);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.show-more:hover {
+  color: var(--signal);
 }
 
 .row-actions {

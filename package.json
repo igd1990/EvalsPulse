@@ -9,6 +9,7 @@
     "lint": "next lint",
     "ingest": "tsx scripts/ingest.ts",
     "label": "tsx scripts/label.ts",
+    "summarize": "tsx scripts/summarize.ts",
     "db:seed": "tsx scripts/seed-labels.ts",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",

@@ -2,18 +2,23 @@ import { autoLabelItems, type AutoLabelRunResult } from "@/lib/auto-label";
 import { prisma } from "@/lib/db/prisma";
 import { adapters } from "@/lib/sources";
 import { canonicalizeUrl, type NormalizedItem } from "@/lib/sources/types";
+import { summarizeItems, type SummarizeRunResult } from "@/lib/summarize";
+import { LEGACY_SUMMARY_TRUNCATE } from "@/lib/text-limits";
 
 export type IngestResult = {
   sourceId: string;
   fetched: number;
   inserted: number;
   skipped: number;
+  /** Existing rows whose summary was refreshed to a fuller abstract/snippet. */
+  refreshed: number;
   error?: string;
 };
 
 export type IngestWithLabelsResult = {
   ingest: IngestResult[];
   autoLabel?: AutoLabelRunResult;
+  summarize?: SummarizeRunResult;
 };
 
 async function ensureSources() {
@@ -34,14 +39,47 @@ async function ensureSources() {
   }
 }
 
+function needsFullerSummary(
+  existing: string | null,
+  incoming: string | null | undefined,
+): boolean {
+  const next = incoming?.trim() ?? "";
+  if (!next) return false;
+  const prev = existing?.trim() ?? "";
+  if (!prev) return true;
+  if (next.length <= prev.length) return false;
+  // Legacy ingest sliced at 600 chars — refresh when we now have more text.
+  if (prev.length <= LEGACY_SUMMARY_TRUNCATE && next.length > prev.length) {
+    return true;
+  }
+  return next.length >= prev.length + 80;
+}
+
 async function upsertItem(
   sourceId: string,
   item: NormalizedItem,
-): Promise<{ outcome: "inserted" | "skipped"; itemId?: string }> {
+): Promise<{
+  outcome: "inserted" | "skipped" | "refreshed";
+  itemId?: string;
+}> {
   const url = canonicalizeUrl(item.url);
 
   const existingByUrl = await prisma.item.findUnique({ where: { url } });
-  if (existingByUrl) return { outcome: "skipped" };
+  if (existingByUrl) {
+    if (needsFullerSummary(existingByUrl.summary, item.summary)) {
+      const updated = await prisma.item.update({
+        where: { id: existingByUrl.id },
+        data: {
+          summary: item.summary ?? null,
+          // Clear AI blurb so ingest can regenerate from the fuller abstract.
+          aiSummary: null,
+          aiSummarizedAt: null,
+        },
+      });
+      return { outcome: "refreshed", itemId: updated.id };
+    }
+    return { outcome: "skipped" };
+  }
 
   try {
     const created = await prisma.item.create({
@@ -73,26 +111,30 @@ async function upsertItem(
 export async function runIngest(
   sourceFilter?: string,
 ): Promise<IngestResult[]> {
-  const { ingest } = await runIngestAndLabel(sourceFilter, { label: false });
+  const { ingest } = await runIngestAndLabel(sourceFilter, {
+    label: false,
+    summarize: false,
+  });
   return ingest;
 }
 
 /**
- * Fetch + dedupe items, then (by default) auto-label newly inserted rows
- * in-process via OpenAI when OPENAI_API_KEY is set.
+ * Fetch + dedupe items, then (by default) auto-label and AI-summarize newly
+ * inserted/refreshed rows in-process via OpenAI when OPENAI_API_KEY is set.
  */
 export async function runIngestAndLabel(
   sourceFilter?: string,
-  options: { label?: boolean } = {},
+  options: { label?: boolean; summarize?: boolean } = {},
 ): Promise<IngestWithLabelsResult> {
   const shouldLabel = options.label !== false;
+  const shouldSummarize = options.summarize !== false;
   await ensureSources();
   const selected = sourceFilter
     ? adapters.filter((a) => a.sourceId === sourceFilter)
     : adapters;
 
   const results: IngestResult[] = [];
-  const insertedIds: string[] = [];
+  const pipelineIds: string[] = [];
 
   for (const adapter of selected) {
     const result: IngestResult = {
@@ -100,6 +142,7 @@ export async function runIngestAndLabel(
       fetched: 0,
       inserted: 0,
       skipped: 0,
+      refreshed: 0,
     };
     try {
       const items = await adapter.fetchNew();
@@ -108,7 +151,10 @@ export async function runIngestAndLabel(
         const { outcome, itemId } = await upsertItem(adapter.sourceId, item);
         if (outcome === "inserted") {
           result.inserted += 1;
-          if (itemId) insertedIds.push(itemId);
+          if (itemId) pipelineIds.push(itemId);
+        } else if (outcome === "refreshed") {
+          result.refreshed += 1;
+          if (itemId) pipelineIds.push(itemId);
         } else {
           result.skipped += 1;
         }
@@ -120,9 +166,14 @@ export async function runIngestAndLabel(
   }
 
   let autoLabel: AutoLabelRunResult | undefined;
-  if (shouldLabel && insertedIds.length > 0) {
-    autoLabel = await autoLabelItems(insertedIds);
+  if (shouldLabel && pipelineIds.length > 0) {
+    autoLabel = await autoLabelItems(pipelineIds);
   }
 
-  return { ingest: results, autoLabel };
+  let summarize: SummarizeRunResult | undefined;
+  if (shouldSummarize && pipelineIds.length > 0) {
+    summarize = await summarizeItems(pipelineIds);
+  }
+
+  return { ingest: results, autoLabel, summarize };
 }
