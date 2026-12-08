@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { answerWithKb } from "@/lib/kb/chat";
 import { retrieveEvidence } from "@/lib/kb/retrieve";
-import { hasOpenAIKey } from "@/lib/env";
+import { getEnvDebug, hasOpenAIKey } from "@/lib/env";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,9 +35,11 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await answerWithKb(question, { limit: body.limit ?? 6 });
+    const envDebug = getEnvDebug();
     return NextResponse.json({
       ok: true,
       hasOpenAIKey: hasOpenAIKey(),
+      envDebug, // safe: cwd / paths / keyLen only — never the secret
       ...result,
     });
   } catch (err) {

@@ -11,7 +11,7 @@ export type LlmConfig = {
 export function getLlmConfig(): LlmConfig | null {
   ensureServerEnv();
   // Dynamic access avoids any static env inlining edge cases.
-  const apiKey = (process.env["OPENAI_API_KEY"] ?? "").trim();
+  const apiKey = String(process.env["OPENAI_API_KEY"] ?? "").trim();
   if (!apiKey) return null;
 
   const provider = (
