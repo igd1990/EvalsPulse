@@ -22,7 +22,8 @@ export async function GET() {
     });
     return NextResponse.json({
       ok: true,
-      ...stats,
+      documentCount: stats.documents,
+      chunkCount: stats.chunks,
       documents: docs.map((d) => ({
         id: d.id,
         arxivId: d.arxivId,
