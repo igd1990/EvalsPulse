@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
+    "dev": "node -r dotenv/config ./node_modules/next/dist/bin/next dev --turbopack",
     "build": "prisma generate && next build",
-    "start": "next start",
+    "start": "node -r dotenv/config ./node_modules/next/dist/bin/next start",
     "lint": "next lint",
     "ingest": "tsx scripts/ingest.ts",
     "label": "tsx scripts/label.ts",
