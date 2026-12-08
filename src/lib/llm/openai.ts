@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { ensureServerEnv } from "@/lib/env";
 
 export type LlmConfig = {
   apiKey: string;
@@ -8,17 +9,21 @@ export type LlmConfig = {
 
 /** Resolve OpenAI client config from env. Returns null when key is missing. */
 export function getLlmConfig(): LlmConfig | null {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  ensureServerEnv();
+  // Dynamic access avoids any static env inlining edge cases.
+  const apiKey = (process.env["OPENAI_API_KEY"] ?? "").trim();
   if (!apiKey) return null;
 
-  const provider = (process.env.LLM_PROVIDER?.trim() || "openai").toLowerCase();
+  const provider = (
+    process.env["LLM_PROVIDER"]?.trim() || "openai"
+  ).toLowerCase();
   if (provider !== "openai") {
     throw new Error(
       `Unsupported LLM_PROVIDER="${provider}". Only "openai" is supported.`,
     );
   }
 
-  const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+  const model = process.env["OPENAI_MODEL"]?.trim() || "gpt-4o-mini";
   return { apiKey, model, provider: "openai" };
 }
 

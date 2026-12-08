@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { answerWithKb } from "@/lib/kb/chat";
 import { retrieveEvidence } from "@/lib/kb/retrieve";
+import { hasOpenAIKey } from "@/lib/env";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -33,7 +35,11 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await answerWithKb(question, { limit: body.limit ?? 6 });
-    return NextResponse.json({ ok: true, ...result });
+    return NextResponse.json({
+      ok: true,
+      hasOpenAIKey: hasOpenAIKey(),
+      ...result,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

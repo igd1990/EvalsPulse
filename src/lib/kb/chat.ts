@@ -81,7 +81,7 @@ export async function answerWithKb(
       .map((h, i) => `(${i + 1}) ${h.title}: ${h.text.slice(0, 220)}…`)
       .join("\n");
     return {
-      answer: `Retrieved evidence (no OPENAI_API_KEY — showing sources only):\n\n${bullets}`,
+      answer: `Retrieved evidence (Next.js server does not see OPENAI_API_KEY — showing sources only).\nFix: put the key in the project-root .env (not .env.example), stop the server fully, then run npm run dev again from D:\\EvalsPulse.\n\n${bullets}`,
       citations,
       evidenceCount: hits.length,
       mode: "retrieval_only",
