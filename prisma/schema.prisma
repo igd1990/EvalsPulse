@@ -36,11 +36,69 @@ model Item {
   aiSummarizedAt DateTime?
   state         ItemState?
   itemLabels    ItemLabel[]
+  /// Optional chat-KB document when this feed item is a curated paper.
+  researchDocument ResearchDocument?
 
   @@unique([sourceId, externalId])
   @@index([publishedAt])
   @@index([autoLabeledAt])
   @@index([aiSummarizedAt])
+}
+
+/// Curated research document for chat KB (additive; feed Item stays discovery).
+model ResearchDocument {
+  id                String   @id @default(cuid())
+  itemId            String?  @unique
+  item              Item?    @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  arxivId           String?
+  doi               String?
+  externalKey       String
+  version           String?
+  title             String
+  authorsJson       String   @default("[]")
+  abstract          String?
+  year              Int?
+  venue             String?
+  primaryUrl        String
+  pdfUrl            String?
+  htmlUrl           String?
+  sourceKind        String // arxiv | manual | acl | openreview | other
+  sourcePermission  String   @default("unknown") // open | restricted | unknown
+  contentLevel      String   @default("abstract_only") // abstract_only | full_text | partial
+  ingestedAt        DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  ingestStatus      String   @default("pending") // pending | extracted | chunked | failed
+  extractionQuality String? // high | medium | low | failed
+  extractionNotes   String?
+  contentHash       String?
+  tagsJson          String   @default("[]")
+  chunks            DocumentChunk[]
+
+  @@unique([externalKey])
+  @@index([arxivId])
+  @@index([doi])
+  @@index([ingestedAt])
+  @@index([ingestStatus])
+}
+
+model DocumentChunk {
+  id                String   @id @default(cuid())
+  documentId        String
+  document          ResearchDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex        Int
+  sectionPath       String?
+  pageStart         Int?
+  pageEnd           Int?
+  text              String
+  tokenCount        Int?
+  contentHash       String
+  chunkerVersion    String
+  extractionQuality String?
+  createdAt         DateTime @default(now())
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId])
+  @@index([contentHash])
 }
 
 model ItemState {

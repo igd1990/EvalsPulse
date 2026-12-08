@@ -1,6 +1,7 @@
 # Draft schema — ResearchDocument / DocumentChunk
 
-Status: **draft only** (Day 1). No Prisma migration in this PR.  
+Status: **implemented** on `feature/evals-chat` (Week 1). Migration `20261208040000_research_kb`.  
+Embeddings still deferred (lexical retrieval for now).  
 Target: extend current SQLite/Prisma model **without breaking** the feed (`Item` / labels / seen).
 
 ## Design principles

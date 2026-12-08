@@ -13,6 +13,7 @@
     "db:seed": "tsx scripts/seed-labels.ts",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
+    "kb:seed": "tsx scripts/kb-seed.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

@@ -599,6 +599,104 @@ code {
   line-height: 1.5;
 }
 
+.brand-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.chat-meta {
+  margin: 0.85rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.chat-form {
+  margin: 0.5rem 0 1.5rem;
+  animation: fade-in 0.45s ease-out both;
+}
+
+.chat-input {
+  width: 100%;
+  resize: vertical;
+  min-height: 5.5rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.45;
+}
+
+.chat-input:focus {
+  outline: 2px solid rgba(15, 122, 90, 0.35);
+  outline-offset: 1px;
+}
+
+.chat-result {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  animation: rise 0.5s ease-out both;
+}
+
+.chat-mode {
+  margin: 0 0 0.75rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+
+.chat-answer {
+  white-space: pre-wrap;
+  line-height: 1.55;
+  font-size: 1.02rem;
+}
+
+.chat-citations {
+  margin-top: 1.5rem;
+}
+
+.chat-citations-title {
+  margin: 0 0 0.65rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 560;
+}
+
+.chat-citations ol {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.chat-citations li {
+  margin: 0 0 1rem;
+}
+
+.chat-cite-meta {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.chat-excerpt {
+  margin: 0.35rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.error-banner {
+  margin: 0.75rem 0;
+  color: var(--danger);
+  font-size: 0.95rem;
+}
+
 @keyframes rise {
   from {
     opacity: 0;

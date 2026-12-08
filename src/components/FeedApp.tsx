@@ -524,6 +524,9 @@ export function FeedApp({
           >
             {refreshing ? "Refreshing…" : "Refresh sources"}
           </button>
+          <a className="btn-ghost" href="/chat">
+            Open chat
+          </a>
           {ingestMsg ? <span className="ingest-note">{ingestMsg}</span> : null}
         </div>
       </header>

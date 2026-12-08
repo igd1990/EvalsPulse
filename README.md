@@ -151,15 +151,28 @@ No app rewrite required — same schema shape, adapters, and env-based OpenAI cl
 - Ranking beyond weekly highlight priority labels
 - Auth / multi-user accounts
 
-## Chat KB (in progress)
+## Chat KB (Week 1 + minimal chat)
 
-Day 1 audit and schema draft (no chat UI / embeddings yet):
+Additive research knowledge base on top of the feed (SQLite; embeddings/pgvector later).
 
-- [`docs/chat-mvp-day1-audit.md`](docs/chat-mvp-day1-audit.md) — sources, schema, abstract vs full text
-- [`docs/document-schema-draft.md`](docs/document-schema-draft.md) — proposed `ResearchDocument` / `DocumentChunk`
-- [`docs/chat-mvp-plan-notes.md`](docs/chat-mvp-plan-notes.md) — keep vs change from the 30-day plan
-- [`research/seed-corpus-20.md`](research/seed-corpus-20.md) — curated seed papers
-- [`research/paperqa2.md`](research/paperqa2.md) — PaperQA2 reading notes
+```bash
+npx prisma migrate dev
+npm run kb:seed              # fetch 20 seed arXiv papers → documents + chunks
+npm run kb:seed -- --limit 5 # smaller smoke run
+npm run dev                  # feed at / ; chat at /chat
+```
+
+- Lexical retrieval runs **before** any LLM call (`POST /api/chat`).
+- Without `OPENAI_API_KEY`, chat returns retrieval-only evidence.
+- Prefer-full-text seed papers also try ar5iv HTML (falls back to abstract).
+
+Docs:
+
+- [`docs/chat-mvp-day1-audit.md`](docs/chat-mvp-day1-audit.md)
+- [`docs/document-schema-draft.md`](docs/document-schema-draft.md)
+- [`docs/chat-mvp-plan-notes.md`](docs/chat-mvp-plan-notes.md)
+- [`research/seed-corpus-20.md`](research/seed-corpus-20.md)
+- [`research/paperqa2.md`](research/paperqa2.md)
 
 ## License
 
