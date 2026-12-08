@@ -151,6 +151,16 @@ No app rewrite required — same schema shape, adapters, and env-based OpenAI cl
 - Ranking beyond weekly highlight priority labels
 - Auth / multi-user accounts
 
+## Chat KB (in progress)
+
+Day 1 audit and schema draft (no chat UI / embeddings yet):
+
+- [`docs/chat-mvp-day1-audit.md`](docs/chat-mvp-day1-audit.md) — sources, schema, abstract vs full text
+- [`docs/document-schema-draft.md`](docs/document-schema-draft.md) — proposed `ResearchDocument` / `DocumentChunk`
+- [`docs/chat-mvp-plan-notes.md`](docs/chat-mvp-plan-notes.md) — keep vs change from the 30-day plan
+- [`research/seed-corpus-20.md`](research/seed-corpus-20.md) — curated seed papers
+- [`research/paperqa2.md`](research/paperqa2.md) — PaperQA2 reading notes
+
 ## License
 
 MIT
