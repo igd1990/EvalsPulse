@@ -40,7 +40,7 @@ function formatEvidenceBlock(hits: EvidenceHit[]): string {
   return hits
     .map(
       (h, i) =>
-        `[${i + 1}] (${h.citationKey}) ${h.title}\n${h.text.slice(0, 1200)}`,
+        `[${i + 1}] (${h.citationKey}) ${h.title}\n${h.text.slice(0, 2200)}`,
     )
     .join("\n\n");
 }
@@ -60,7 +60,7 @@ export async function answerWithKb(
     };
   }
 
-  const hits = await retrieveEvidence(q, { limit: options.limit ?? 6 });
+  const hits = await retrieveEvidence(q, { limit: options.limit ?? 8 });
   const citations = toCitations(hits);
 
   if (hits.length === 0) {
@@ -93,12 +93,19 @@ export async function answerWithKb(
   const evidence = formatEvidenceBlock(hits);
   const completion = await client.chat.completions.create({
     model: config.model,
-    temperature: 0.2,
+    temperature: 0.1,
     messages: [
       {
         role: "system",
-        content:
-          "You are EvalsPulse Chat, an assistant for AI evaluation research. Answer ONLY using the provided evidence snippets. Cite sources inline as [n] matching the evidence numbers. If evidence is weak or missing, say you lack sufficient evidence. Be concise and technical.",
+        content: [
+          "You are EvalsPulse Chat for AI evaluation research.",
+          "Use ONLY the provided evidence snippets.",
+          "If the question names a paper (e.g. Ragas) and evidence from that paper is present, prefer those snippets and answer from them.",
+          "When evidence contains the requested facts (metrics, formulas, definitions), answer fully with [n] citations.",
+          "Only say you lack sufficient evidence if NONE of the snippets address the question.",
+          "Do not invent metrics or formulas that are not in the evidence.",
+          "Be concise and technical.",
+        ].join(" "),
       },
       {
         role: "user",
