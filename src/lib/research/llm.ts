@@ -1,4 +1,4 @@
-import { createOpenAIClient, getLlmConfig } from "@/lib/llm/openai";
+import { createChatCompletion, createOpenAIClient, getLlmConfig } from "@/lib/llm/openai";
 import type { QueryTracer } from "@/lib/research/tracer";
 import type { BudgetState } from "@/lib/research/budgets";
 
@@ -14,7 +14,7 @@ export async function completeJson<T>(input: {
   const client = createOpenAIClient(config);
   const t0 = Date.now();
   try {
-    const completion = await client.chat.completions.create({
+    const completion = await createChatCompletion(client, {
       model: config.model,
       temperature: 0,
       response_format: { type: "json_object" },
@@ -67,7 +67,7 @@ export async function completeText(input: {
   const client = createOpenAIClient(config);
   const t0 = Date.now();
   try {
-    const completion = await client.chat.completions.create({
+    const completion = await createChatCompletion(client, {
       model: config.model,
       temperature: 0.1,
       messages: [

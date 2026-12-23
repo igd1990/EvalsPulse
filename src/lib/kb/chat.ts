@@ -1,4 +1,5 @@
 import {
+  createChatCompletion,
   createOpenAIClient,
   getLlmConfig,
 } from "@/lib/llm/openai";
@@ -254,7 +255,7 @@ export async function answerWithKb(
     content: turn.content,
   }));
   const t1 = Date.now();
-  const completion = await client.chat.completions.create({
+  const completion = await createChatCompletion(client, {
     model: config.model,
     temperature: 0.1,
     messages: [

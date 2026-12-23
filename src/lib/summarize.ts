@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
-import { createOpenAIClient, getLlmConfig } from "@/lib/llm/openai";
+import { createChatCompletion, createOpenAIClient, getLlmConfig } from "@/lib/llm/openai";
 
 export type SummarizeItemResult = {
   itemId: string;
@@ -64,7 +64,7 @@ async function generateAiSummary(input: {
     `Background: ${input.summary?.trim() || "(none)"}`,
   ].join("\n");
 
-  const completion = await client.chat.completions.create({
+  const completion = await createChatCompletion(client, {
     model: config.model,
     temperature: 0.2,
     response_format: { type: "json_object" },
