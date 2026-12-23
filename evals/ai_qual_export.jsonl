@@ -1,0 +1,21 @@
+{"id":"paperqa2","query":"How does PaperQA2 gather evidence before answering?","expected_sources":["2409.13740"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"ragas-metrics","query":"What metrics does Ragas use to evaluate RAG systems?","expected_sources":["2309.15217"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"alce","query":"What does ALCE measure for citation generation?","expected_sources":["2305.14627"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"lost-middle","query":"What is the lost in the middle finding for long-context models?","expected_sources":["2307.03172"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"rag-2005","query":"What is retrieval-augmented generation according to the original RAG paper?","expected_sources":["2005.11401"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"mmlu","query":"What does MMLU measure?","expected_sources":["2009.03300"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"helm","query":"What is HELM holistic evaluation of language models?","expected_sources":["2211.09110"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"bigbench","query":"What is BIG-bench?","expected_sources":["2206.04615"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"humaneval","query":"How does HumanEval evaluate code models?","expected_sources":["2107.03374"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"truthfulqa","query":"What does TruthfulQA measure?","expected_sources":["2109.07958"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"mtbench","query":"How does MT-Bench use an LLM-as-a-judge?","expected_sources":["2306.05685"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"gpqa","query":"What is GPQA?","expected_sources":["2311.12022"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"swebench","query":"What is SWE-bench?","expected_sources":["2310.06770"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"geval","query":"What is G-Eval?","expected_sources":["2303.16634"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"livecodebench","query":"How does LiveCodeBench reduce contamination?","expected_sources":["2403.07974"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"agentbench","query":"What is AgentBench?","expected_sources":["2308.03688"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"mmlu-pro","query":"How does MMLU-Pro differ from MMLU?","expected_sources":["2406.01574"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"ares","query":"What is ARES for RAG evaluation?","expected_sources":["2311.09476"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"rewardbench","query":"What does RewardBench evaluate?","expected_sources":["2403.13787"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"error-bars","query":"Why add error bars to language model evals?","expected_sources":["2411.00640"],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}
+{"id":"off-corpus","query":"How do I configure Selenium WebDriver waits?","expected_sources":[],"rubric":"Prefer answers that cite the expected arXiv paper(s) and refuse off-corpus questions."}

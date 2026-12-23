@@ -1,6 +1,7 @@
 # Draft schema — ResearchDocument / DocumentChunk
 
-Status: **draft only** (Day 1). No Prisma migration in this PR.  
+Status: **implemented**. Migrations `20261208040000_research_kb` and `20261214190000_chat_kb_embeddings_traces`.  
+Embeddings live as JSON on `DocumentChunk` until a Postgres/pgvector host swap.  
 Target: extend current SQLite/Prisma model **without breaking** the feed (`Item` / labels / seen).
 
 ## Design principles

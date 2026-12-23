@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
+    "dev": "node ./scripts/run-next.mjs dev --turbopack",
     "build": "prisma generate && next build",
-    "start": "next start",
+    "start": "node ./scripts/run-next.mjs start",
     "lint": "next lint",
     "ingest": "tsx scripts/ingest.ts",
     "label": "tsx scripts/label.ts",
@@ -13,6 +13,12 @@
     "db:seed": "tsx scripts/seed-labels.ts",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
+    "kb:seed": "tsx scripts/kb-seed.ts",
+    "kb:embed": "tsx scripts/kb-embed.ts",
+    "bench:retrieve": "tsx scripts/evals-bench.ts",
+    "bench:ablate": "tsx scripts/evals-bench.ts --ablate",
+    "bench:generate": "tsx scripts/evals-bench.ts --generate",
+    "bench:export": "tsx scripts/export-ai-qual.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {
