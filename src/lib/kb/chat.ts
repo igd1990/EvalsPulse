@@ -1,4 +1,5 @@
 import {
+  createChatCompletion,
   createOpenAIClient,
   getLlmConfig,
 } from "@/lib/llm/openai";
@@ -19,22 +20,17 @@ import {
   shouldStoreChatQueries,
   type ChatTurn,
 } from "@/lib/chat/session";
+import { answerResearchQuery } from "@/lib/research/pipeline";
+import type { PipelineId } from "@/lib/research/types";
 
-export type ChatCitation = {
-  key: string;
-  title: string;
-  arxivId: string | null;
-  url: string;
-  sectionPath: string | null;
-  chunkIndex: number;
-  score: number;
-  excerpt: string;
-};
-
-export type ChatClaim = {
-  index: number;
-  citationKeys: string[];
-};
+export type { ChatCitation, ChatClaim } from "@/lib/kb/citations";
+import {
+  extractClaims,
+  citationCheck,
+  type ChatCitation,
+  type ChatClaim,
+} from "@/lib/kb/citations";
+export { extractClaims, citationCheck };
 
 export type ChatAnswer = {
   answer: string;
@@ -47,6 +43,14 @@ export type ChatAnswer = {
   traceId: string | null;
   retrievalQuery: string;
   retrievalMode: RetrievalMode;
+  pipeline?: string;
+  profile?: unknown;
+  selectedCriteria?: unknown;
+  evidenceMatrix?: unknown;
+  verification?: unknown;
+  gaps?: string[];
+  retrieveMs?: number;
+  generateMs?: number;
 };
 
 function toCitations(hits: EvidenceHit[]): ChatCitation[] {
@@ -69,35 +73,6 @@ function formatEvidenceBlock(hits: EvidenceHit[]): string {
         `[${i + 1}] (${h.citationKey}) ${h.title}\n${h.text.slice(0, 2200)}`,
     )
     .join("\n\n");
-}
-
-export function extractClaims(answer: string, citations: ChatCitation[]): ChatClaim[] {
-  const found = new Map<number, Set<string>>();
-  for (const match of answer.matchAll(/\[(\d+)\]/g)) {
-    const index = Number(match[1]);
-    const cite = citations[index - 1];
-    if (!cite) continue;
-    const set = found.get(index) ?? new Set<string>();
-    set.add(cite.key);
-    found.set(index, set);
-  }
-  return [...found.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([index, keys]) => ({ index, citationKeys: [...keys] }));
-}
-
-export function citationCheck(answer: string, citations: ChatCitation[]) {
-  const used = [...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
-  const missing = used.filter((n) => n < 1 || n > citations.length);
-  const unused = citations
-    .map((_, i) => i + 1)
-    .filter((n) => !used.includes(n));
-  return {
-    ok: missing.length === 0,
-    used,
-    missing,
-    unused,
-  };
 }
 
 async function persistTrace(input: {
@@ -142,8 +117,19 @@ export async function answerWithKb(
     filters?: RetrieveFilters;
     retrievalMode?: RetrievalMode;
     persist?: boolean;
+    pipeline?: PipelineId | "research" | "baseline_rag";
   } = {},
 ): Promise<ChatAnswer> {
+  const pipeline = options.pipeline ?? "F";
+  if (pipeline !== "B" && pipeline !== "baseline_rag") {
+    return answerResearchQuery(question, {
+      sessionId: options.sessionId,
+      filters: options.filters,
+      retrievalMode: options.retrievalMode,
+      persist: options.persist,
+      pipeline: pipeline === "research" ? "F" : (pipeline as PipelineId),
+    });
+  }
   const q = question.trim();
   const persist = options.persist !== false;
   const sessionId = persist
@@ -169,6 +155,7 @@ export async function answerWithKb(
       traceId: null,
       retrievalQuery,
       retrievalMode,
+      pipeline: "B",
     };
     if (persist) {
       result.traceId = await persistTrace({
@@ -239,6 +226,7 @@ export async function answerWithKb(
       traceId: null,
       retrievalQuery,
       retrievalMode,
+      pipeline: "B",
     };
     if (persist) {
       result.traceId = await persistTrace({
@@ -267,7 +255,7 @@ export async function answerWithKb(
     content: turn.content,
   }));
   const t1 = Date.now();
-  const completion = await client.chat.completions.create({
+  const completion = await createChatCompletion(client, {
     model: config.model,
     temperature: 0.1,
     messages: [
@@ -308,6 +296,7 @@ export async function answerWithKb(
     traceId: null,
     retrievalQuery,
     retrievalMode,
+    pipeline: "B",
   };
   if (persist) {
     result.traceId = await persistTrace({

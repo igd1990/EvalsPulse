@@ -151,13 +151,24 @@ No app rewrite required — same schema shape, adapters, and env-based OpenAI cl
 - Ranking beyond weekly highlight priority labels
 - Auth / multi-user accounts
 
+## Research MVP + EvalsPulse Chat
+
+Default chat is the rubric-guided research pipeline. See [`docs/research-mvp.md`](docs/research-mvp.md).
+
+```bash
+npm run registry:check
+npm run kb:seed
+npm run kb:embed
+npm run registry:evidence
+```
+
 ## Chat KB + EvalsPulse Chat
 
 Additive research knowledge base on top of the feed. SQLite stores portable JSON embeddings; Postgres/pgvector is the later host swap, not a second vector product.
 
 ```bash
 npx prisma migrate dev
-npm run kb:seed              # fetch 20 seed arXiv papers → documents + chunks
+npm run kb:seed              # fetch the research seed papers → documents + chunks
 npm run kb:embed             # local hash vectors, or OpenAI embeddings if key set
 npm run kb:seed -- --limit 5 # smaller smoke run
 npm run dev                  # feed at / ; chat at /chat
@@ -170,7 +181,7 @@ Chat (`POST /api/chat`):
 - Answers use `[n]` citations. Off-corpus questions (for example Selenium setup) are refused.
 - Without `OPENAI_API_KEY`, chat returns retrieval-only evidence.
 - Optional `EVALSPULSE_BETA_CODE` gates the private beta. Feedback stores helpful/not + a short comment, not an email.
-- Traces record retrieve/generate timing. Question text is stored locally by default and redacted when a beta code is set unless `EVALSPULSE_STORE_CHAT_QUERIES=true`.
+- Traces record the query profile, selected criteria, search calls, evidence matrix, verification, and final answer. Question text is stored locally by default and redacted when a beta code is set unless `EVALSPULSE_STORE_CHAT_QUERIES=true`.
 
 EvalsPulseBench:
 

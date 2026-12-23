@@ -1,0 +1,27 @@
+{
+  "id": "EQ11",
+  "version": "1.0",
+  "category": "robustness",
+  "question": "Does the response discuss adversarial robustness of the evaluator?",
+  "importance": "An evaluator that fails on deliberately misleading cases can be gamed by the system under test.",
+  "applicable_intents": [
+    "evaluator_reliability",
+    "failure_analysis",
+    "evaluator_selection"
+  ],
+  "evidence_requirements": [
+    "adversarial_case",
+    "robustness_result",
+    "attack_or_distractor"
+  ],
+  "applicability_conditions": [
+    "The evaluator scores open-ended or preference judgments"
+  ],
+  "sources": [
+    {
+      "paper_id": "2310.07641",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

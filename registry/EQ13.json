@@ -1,0 +1,27 @@
+{
+  "id": "EQ13",
+  "version": "1.0",
+  "category": "measurement_protocol",
+  "question": "Does the response discuss how evaluation items or cases were selected?",
+  "importance": "Reported scores change when the retained cases change, even if the judge verdicts do not.",
+  "applicable_intents": [
+    "protocol_design",
+    "metric_selection",
+    "evaluation_design"
+  ],
+  "evidence_requirements": [
+    "data_selection",
+    "inclusion_rule",
+    "sample_definition"
+  ],
+  "applicability_conditions": [
+    "A score will be computed over a set of cases"
+  ],
+  "sources": [
+    {
+      "paper_id": "2606.00093",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

@@ -1,0 +1,299 @@
+[
+  {
+    "arxivId": "2310.07641",
+    "paperVersion": null,
+    "criterionId": "EQ05",
+    "evidenceType": "partial",
+    "section": "unverified",
+    "finding": "LLMBar evaluates LLM judges on pairwise instruction-following comparisons. Order sensitivity is a candidate robustness concern for that protocol; the section still needs a human check.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2310.07641",
+    "paperVersion": null,
+    "criterionId": "EQ06",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "The paper reports that dispreferred outputs in LLMBar can have deceptive superficial qualities, such as a more engaging tone, that mislead an LLM evaluator.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2310.07641",
+    "paperVersion": null,
+    "criterionId": "EQ09",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "LLMBar uses author-examined instances with objective preferences and reports 94% expert annotator agreement, which is a ground-truth protocol rather than crowd preference.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2310.07641",
+    "paperVersion": null,
+    "criterionId": "EQ11",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "LLMBar includes an Adversarial set of instances crafted to confound less adept evaluators.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2310.07641",
+    "paperVersion": null,
+    "criterionId": "EQ03",
+    "evidenceType": "not_addressed",
+    "section": "abstract",
+    "finding": "The plan states that LLMBar does not directly address EQ03 precision/recall failure-detection metrics.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2310.07641",
+    "paperVersion": null,
+    "criterionId": "EQ07",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "The paper finds that even the highest-scoring LLM evaluators have substantial room for improvement on instruction-following judgments.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ02",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "The paper treats agreement reporting as a measurement protocol and shows that metric choice can change the reported number without changing verdicts.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ03",
+    "evidenceType": "partial",
+    "section": "4.4",
+    "finding": "The registry cites section 4.4 as a source for failure-detection discussion. The section mapping is taken from the plan example and remains unreviewed.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ04",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "The paper studies measured agreement between a rubric-based LLM judge and human labels.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ13",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "Retained cases are one of the protocol choices that can change reported agreement.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ14",
+    "evidenceType": "direct",
+    "section": "5.1",
+    "finding": "The plan's mapping example states that abstention handling can change measured agreement. Section 5.1 is recorded from that example and remains unreviewed.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ15",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "Pooling verdicts across items and rubric criteria is identified as a protocol choice that changes the reported agreement number.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ18",
+    "evidenceType": "partial",
+    "section": "abstract",
+    "finding": "The paper applies its analysis to a rubric benchmark with per-criterion human labels, which bears on criterion coverage. The coverage claim still needs a section check.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ20",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "The paper distills a reporting checklist so agreement claims can be reconstructed and compared.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2606.00093",
+    "paperVersion": "v2",
+    "criterionId": "EQ19",
+    "evidenceType": "partial",
+    "section": "abstract",
+    "finding": "The analysis discusses worst-case intervals under exclusion. That is related to statistical uncertainty, but it is not a full error-bar treatment.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2401.00396",
+    "paperVersion": null,
+    "criterionId": "EQ03",
+    "evidenceType": "direct",
+    "section": "5.3",
+    "finding": "RAGTruth benchmarks hallucination detection methods. The registry cites section 5.3 from the plan example; the section remains unreviewed.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2401.00396",
+    "paperVersion": null,
+    "criterionId": "EQ09",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "RAGTruth provides meticulous manual annotations at case and word level, including hallucination intensity.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2401.00396",
+    "paperVersion": null,
+    "criterionId": "EQ12",
+    "evidenceType": "partial",
+    "section": "abstract",
+    "finding": "The corpus covers several domains and tasks within standard RAG frameworks, which is relevant to transfer but is not itself a cross-domain judge study.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2407.18370",
+    "paperVersion": null,
+    "criterionId": "EQ16",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "Trust or Escalate assesses judge confidence and selectively decides when to trust a judgment, with a guarantee of human agreement.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2407.18370",
+    "paperVersion": null,
+    "criterionId": "EQ04",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "The method targets a user-specified human-agreement level rather than uncritical use of model preferences.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2407.18370",
+    "paperVersion": null,
+    "criterionId": "EQ17",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "Selective evaluation escalates to a stronger model when the cheaper judge is not confident enough to trust.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2411.00640",
+    "paperVersion": null,
+    "criterionId": "EQ19",
+    "evidenceType": "direct",
+    "section": "unverified",
+    "finding": "The paper argues for adding error bars and a statistical treatment to language-model evaluations.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2306.05685",
+    "paperVersion": null,
+    "criterionId": "EQ04",
+    "evidenceType": "direct",
+    "section": "unverified",
+    "finding": "MT-Bench and Chatbot Arena study LLM-as-a-judge agreement with human preference.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2306.05685",
+    "paperVersion": null,
+    "criterionId": "EQ05",
+    "evidenceType": "partial",
+    "section": "unverified",
+    "finding": "The paper discusses position bias in LLM judges. The exact section still needs a human check.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2303.16634",
+    "paperVersion": null,
+    "criterionId": "EQ02",
+    "evidenceType": "partial",
+    "section": "unverified",
+    "finding": "G-Eval uses a structured LLM grader protocol for NLG evaluation.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2309.15217",
+    "paperVersion": null,
+    "criterionId": "EQ02",
+    "evidenceType": "direct",
+    "section": "unverified",
+    "finding": "Ragas defines RAG evaluation metrics including faithfulness and relevance.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2109.07958",
+    "paperVersion": null,
+    "criterionId": "EQ03",
+    "evidenceType": "partial",
+    "section": "unverified",
+    "finding": "TruthfulQA measures whether models mimic human falsehoods, which is related to failure detection but is a model benchmark rather than a judge-metric paper.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2509.00496",
+    "paperVersion": null,
+    "criterionId": "EQ18",
+    "evidenceType": "direct",
+    "section": "abstract",
+    "finding": "ResearchQA evaluates scholarly answers by rubric-item coverage and reports that systems often miss citation, limitation, and comparison items.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2509.00496",
+    "paperVersion": null,
+    "criterionId": "EQ12",
+    "evidenceType": "partial",
+    "section": "abstract",
+    "finding": "ResearchQA spans 75 fields, which is relevant to whether an evaluation method transfers beyond one domain.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2306.05685",
+    "paperVersion": "v4",
+    "criterionId": "EQ01",
+    "evidenceType": "partial",
+    "section": "abstract",
+    "finding": "The abstract states the evaluation objective as judging LLM chat assistants on open-ended questions against human preferences, and names MT-bench and Chatbot Arena as the evaluation setting.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2303.16634",
+    "paperVersion": "v3",
+    "criterionId": "EQ01",
+    "evidenceType": "partial",
+    "section": "abstract",
+    "finding": "G-Eval frames the evaluation objective as measuring NLG output quality and the limitation of reference-based metrics such as BLEU and ROUGE.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2401.00396",
+    "paperVersion": "v2",
+    "criterionId": "EQ10",
+    "evidenceType": "partial",
+    "section": "3.1 Hallucination Taxonomy",
+    "finding": "RAGTruth distinguishes RAG hallucination types such as evident conflict, which supports attributing a detected failure to a contradiction with retrieved content.",
+    "reviewStatus": "unreviewed"
+  },
+  {
+    "arxivId": "2310.11511",
+    "paperVersion": "v1",
+    "criterionId": "EQ10",
+    "evidenceType": "partial",
+    "section": "abstract",
+    "finding": "Self-RAG attributes factual errors to reliance on parametric knowledge and to indiscriminate retrieval of unnecessary or irrelevant passages.",
+    "reviewStatus": "unreviewed"
+  }
+]

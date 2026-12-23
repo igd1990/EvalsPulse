@@ -1,3 +1,8 @@
+export type ArxivSection = {
+  sectionPath: string;
+  text: string;
+};
+
 export type ArxivPaperPayload = {
   arxivId: string;
   title: string;
@@ -9,6 +14,7 @@ export type ArxivPaperPayload = {
   pdfUrl: string;
   htmlUrl: string;
   fullText: string | null;
+  sections: ArxivSection[];
   contentLevel: "abstract_only" | "partial" | "full_text";
   extractionQuality: "high" | "medium" | "low";
   extractionNotes: string;
@@ -38,12 +44,20 @@ export async function fetchArxivPaper(
   options: { preferFullText?: boolean } = {},
 ): Promise<ArxivPaperPayload> {
   const id = arxivId.replace(/v\d+$/i, "");
-  const res = await fetch(
-    `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(id)}`,
-    { headers: { "User-Agent": "EvalsPulse/0.1 (local; research KB)" } },
-  );
-  if (!res.ok) {
-    throw new Error(`arXiv API ${res.status} for ${id}`);
+  let res: Response | null = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    res = await fetch(
+      `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(id)}`,
+      { headers: { "User-Agent": "EvalsPulse/0.1 (local; research KB)" } },
+    );
+    if (res.ok) break;
+    if (res.status !== 429 && res.status !== 503) {
+      throw new Error(`arXiv API ${res.status} for ${id}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** attempt));
+  }
+  if (!res?.ok) {
+    throw new Error(`arXiv API ${res?.status ?? "unknown"} for ${id}`);
   }
   const xml = await res.text();
   const entry = xml.split("<entry>")[1]?.split("</entry>")[0];
@@ -62,6 +76,7 @@ export async function fetchArxivPaper(
   const version = versionMatch ? `v${versionMatch[1]}` : null;
 
   let fullText: string | null = null;
+  let sections: ArxivSection[] = [];
   let contentLevel: ArxivPaperPayload["contentLevel"] = "abstract_only";
   let extractionQuality: ArxivPaperPayload["extractionQuality"] = abstract
     ? "high"
@@ -76,13 +91,16 @@ export async function fetchArxivPaper(
       });
       if (htmlRes.ok) {
         const html = await htmlRes.text();
-        const body = stripHtmlToText(html);
+        sections = extractHtmlSections(html);
+        const body = sections.map((section) => section.text).join("\n\n") || stripHtmlToText(html);
         // Keep a bounded body for SQLite MVP (skip nav/noise; cap size).
         if (body.length > abstract.length + 400) {
           fullText = body.slice(0, 120_000);
           contentLevel = fullText.length >= 8_000 ? "full_text" : "partial";
-          extractionQuality = "medium";
-          extractionNotes = "ar5iv HTML text extract + abstract";
+          extractionQuality = sections.length > 1 ? "high" : "medium";
+          extractionNotes = sections.length
+            ? "ar5iv HTML section extract + abstract"
+            : "ar5iv HTML text extract + abstract";
         }
       } else {
         extractionNotes += `; ar5iv HTML ${htmlRes.status}`;
@@ -105,10 +123,38 @@ export async function fetchArxivPaper(
     pdfUrl: `https://arxiv.org/pdf/${id}.pdf`,
     htmlUrl: `https://ar5iv.labs.arxiv.org/html/${id}`,
     fullText,
+    sections,
     contentLevel,
     extractionQuality,
     extractionNotes,
   };
+}
+
+function extractHtmlSections(html: string): ArxivSection[] {
+  let text = html;
+  text = text.replace(/<script[\s\S]*?<\/script>/gi, " ");
+  text = text.replace(/<style[\s\S]*?<\/style>/gi, " ");
+  const article = text.match(/<article[\s\S]*?<\/article>/i)?.[0] ?? text;
+  const parts = article.split(/<h([1-3])[^>]*>/i);
+  const sections: ArxivSection[] = [];
+  if (parts.length <= 1) {
+    const body = stripHtmlToText(article);
+    return body ? [{ sectionPath: "full_text", text: body.slice(0, 120_000) }] : [];
+  }
+  for (let i = 1; i < parts.length; i += 2) {
+    const chunk = parts[i + 1] ?? "";
+    const headingHtml = chunk.split(/<\/h[1-3]>/i)[0] ?? "";
+    const bodyHtml = chunk.replace(/^[\s\S]*?<\/h[1-3]>/i, "");
+    const heading = stripHtmlToText(headingHtml).replace(/\s+/g, " ").trim();
+    const body = stripHtmlToText(bodyHtml);
+    if (!heading && !body) continue;
+    if (/^(references|acknowledg|appendix|bibliography)/i.test(heading)) continue;
+    sections.push({
+      sectionPath: heading || `section-${sections.length + 1}`,
+      text: body.slice(0, 20_000),
+    });
+  }
+  return sections.filter((section) => section.text.length > 40);
 }
 
 function stripHtmlToText(html: string): string {

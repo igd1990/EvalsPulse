@@ -13,6 +13,29 @@ type Citation = {
   excerpt: string;
 };
 
+type Criterion = {
+  id: string;
+  applicability: string;
+  reason: string;
+  question: string;
+};
+
+type MatrixRow = {
+  criterionId: string;
+  question: string;
+  applicability: string;
+  status: string;
+  notes: string;
+};
+
+type TraceView = {
+  id: string;
+  question: string;
+  answer: string | null;
+  stages?: Array<{ ordinal?: number; stage: string; decision: string; latencyMs: number }>;
+  calls?: Array<{ stage: string; kind: string; model?: string | null; latencyMs: number; status: string }>;
+};
+
 type ChatTurnView = {
   role: "user" | "assistant";
   content: string;
@@ -22,6 +45,11 @@ type ChatTurnView = {
   evidenceCount?: number;
   traceId?: string | null;
   retrievalMode?: string;
+  pipeline?: string;
+  selectedCriteria?: Criterion[];
+  evidenceMatrix?: { rows?: MatrixRow[] };
+  verification?: { requiresRevision?: boolean; notes?: string; unsupportedClaims?: string[] };
+  gaps?: string[];
 };
 
 type Props = {
@@ -50,6 +78,12 @@ export function ChatApp({
   const [betaCode, setBetaCode] = useState("");
   const [unlocked, setUnlocked] = useState(!betaRequired);
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
+  const [trace, setTrace] = useState<TraceView | null>(null);
+  const [missedConsideration, setMissedConsideration] = useState("");
+  const [irrelevantMetric, setIrrelevantMetric] = useState("");
+  const [evidenceSupport, setEvidenceSupport] = useState("");
+  const [usableForDesign, setUsableForDesign] = useState("");
+  const [wouldAnswerDifferently, setWouldAnswerDifferently] = useState("");
 
   useEffect(() => {
     const saved = window.localStorage.getItem(SESSION_KEY);
@@ -61,6 +95,12 @@ export function ChatApp({
     [turns],
   );
 
+  async function loadTrace(traceId: string) {
+    const res = await fetch(`/api/chat/traces?traceId=${encodeURIComponent(traceId)}`);
+    const data = await res.json();
+    if (res.ok && data.ok) setTrace(data.trace);
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const q = question.trim();
@@ -68,6 +108,7 @@ export function ChatApp({
     setPending(true);
     setError(null);
     setFeedbackNote(null);
+    setTrace(null);
     setTurns((prev) => [...prev, { role: "user", content: q }]);
     setQuestion("");
     try {
@@ -113,8 +154,14 @@ export function ChatApp({
           evidenceCount: data.evidenceCount ?? 0,
           traceId: data.traceId,
           retrievalMode: data.retrievalMode,
+          pipeline: data.pipeline,
+          selectedCriteria: data.selectedCriteria ?? [],
+          evidenceMatrix: data.evidenceMatrix,
+          verification: data.verification,
+          gaps: data.gaps ?? [],
         },
       ]);
+      if (data.traceId) await loadTrace(data.traceId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -132,6 +179,12 @@ export function ChatApp({
           sessionId,
           traceId: lastAssistant.traceId,
           helpful,
+          missedConsideration,
+          irrelevantMetric,
+          evidenceSupport,
+          usableForDesign:
+            usableForDesign === "" ? undefined : usableForDesign === "yes",
+          wouldAnswerDifferently,
         }),
       });
       const data = await res.json();
@@ -145,6 +198,7 @@ export function ChatApp({
   function resetThread() {
     setTurns([]);
     setSessionId(null);
+    setTrace(null);
     window.localStorage.removeItem(SESSION_KEY);
     setFeedbackNote(null);
   }
@@ -157,10 +211,11 @@ export function ChatApp({
             EvalsPulse
           </a>
         </p>
-        <h1 className="headline">Chat the evaluation corpus.</h1>
+        <h1 className="headline">Ask the evaluation literature.</h1>
         <p className="lede">
-          Grounded answers from a curated arXiv seed set — retrieval first,
-          citations required. Follow-ups keep the session.
+          Rubric-guided answers from a curated judge and evaluation corpus.
+          The selected criteria decide what to search for, then the answer
+          cites sources and discloses gaps.
         </p>
         <p className="chat-meta">
           KB: {initialDocCount} docs · {initialChunkCount} chunks ·{" "}
@@ -220,7 +275,7 @@ export function ChatApp({
             className="chat-input chat-input-sm"
             value={paperFilter}
             onChange={(e) => setPaperFilter(e.target.value)}
-            placeholder="2309.15217"
+            placeholder="2310.07641"
           />
         </label>
       </div>
@@ -235,6 +290,12 @@ export function ChatApp({
             {turn.role === "assistant" ? (
               <p className="chat-mode">
                 mode: <code>{turn.mode}</code>
+                {turn.pipeline ? (
+                  <>
+                    {" "}
+                    · pipeline: <code>{turn.pipeline}</code>
+                  </>
+                ) : null}
                 {turn.retrievalMode ? (
                   <>
                     {" "}
@@ -251,6 +312,49 @@ export function ChatApp({
               </p>
             ) : null}
             <div className="chat-answer">{turn.content}</div>
+            {turn.selectedCriteria && turn.selectedCriteria.length > 0 ? (
+              <div className="chat-research">
+                <h2 className="chat-citations-title">Selected rubrics</h2>
+                <ul>
+                  {turn.selectedCriteria
+                    .filter((row) => row.applicability !== "not_applicable")
+                    .map((row) => (
+                      <li key={row.id}>
+                        <strong>{row.id}</strong> · {row.applicability}: {row.question}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ) : null}
+            {turn.evidenceMatrix?.rows && turn.evidenceMatrix.rows.length > 0 ? (
+              <div className="chat-research">
+                <h2 className="chat-citations-title">Evidence matrix</h2>
+                <ul>
+                  {turn.evidenceMatrix.rows
+                    .filter((row) => row.applicability !== "not_applicable")
+                    .map((row) => (
+                      <li key={row.criterionId}>
+                        <strong>{row.criterionId}</strong> · {row.status}: {row.notes}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ) : null}
+            {turn.gaps && turn.gaps.length > 0 ? (
+              <p className="chat-meta">Unresolved gaps: {turn.gaps.join(", ")}</p>
+            ) : null}
+            {turn.evidenceMatrix?.rows?.some((row) => row.status === "conflicting") ? (
+              <p className="chat-meta">
+                Conflicting evidence:{" "}
+                {turn.evidenceMatrix.rows
+                  .filter((row) => row.status === "conflicting")
+                  .map((row) => row.criterionId)
+                  .join(", ")}
+              </p>
+            ) : null}
+            {turn.verification?.notes ? (
+              <p className="chat-meta">Verifier: {turn.verification.notes}</p>
+            ) : null}
             {turn.citations && turn.citations.length > 0 ? (
               <div className="chat-citations">
                 <h2 className="chat-citations-title">Citations</h2>
@@ -284,12 +388,12 @@ export function ChatApp({
           rows={3}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="e.g. How does PaperQA2 gather evidence before answering?"
+          placeholder="e.g. Is GPT-4 a reliable evaluator for detecting hallucinations in a RAG application?"
           disabled={pending}
         />
         <div className="cta-row">
           <button type="submit" className="btn-primary" disabled={pending}>
-            {pending ? "Retrieving…" : turns.length ? "Follow up" : "Ask"}
+            {pending ? "Researching…" : turns.length ? "Follow up" : "Ask"}
           </button>
           <button type="button" className="btn-ghost" onClick={resetThread}>
             New thread
@@ -302,6 +406,30 @@ export function ChatApp({
 
       {error ? <p className="error-banner">{error}</p> : null}
 
+      {trace ? (
+        <section className="chat-research">
+          <h2 className="chat-citations-title">Query trace</h2>
+          <p className="chat-meta">Trace {trace.id}</p>
+          <p className="chat-answer">{trace.question}</p>
+          <ol>
+            {(trace.stages ?? []).map((stage, i) => (
+              <li key={`${stage.stage}-${i}`}>
+                {stage.stage}: {stage.decision} ({stage.latencyMs} ms)
+              </li>
+            ))}
+          </ol>
+          <p className="chat-meta">
+            Backend calls: {(trace.calls ?? []).length}
+            {(trace.calls ?? []).slice(0, 8).map((call, i) => (
+              <span key={`${call.kind}-${i}`}>
+                {" "}
+                · {call.kind}/{call.stage} {call.latencyMs}ms
+              </span>
+            ))}
+          </p>
+        </section>
+      ) : null}
+
       {lastAssistant && lastAssistant.mode !== "insufficient_evidence" ? (
         <div className="chat-feedback">
           <span>Was this answer useful?</span>
@@ -311,6 +439,50 @@ export function ChatApp({
           <button type="button" className="btn-ghost" onClick={() => void sendFeedback(false)}>
             Not helpful
           </button>
+          <label className="chat-filter-label">
+            Did EvalsPulse miss an important evaluation consideration?
+            <input
+              className="chat-input chat-input-sm"
+              value={missedConsideration}
+              onChange={(e) => setMissedConsideration(e.target.value)}
+            />
+          </label>
+          <label className="chat-filter-label">
+            Did it use an irrelevant metric or misinterpret a paper?
+            <input
+              className="chat-input chat-input-sm"
+              value={irrelevantMetric}
+              onChange={(e) => setIrrelevantMetric(e.target.value)}
+            />
+          </label>
+          <label className="chat-filter-label">
+            Did the evidence support its recommendation?
+            <input
+              className="chat-input chat-input-sm"
+              value={evidenceSupport}
+              onChange={(e) => setEvidenceSupport(e.target.value)}
+            />
+          </label>
+          <label className="chat-filter-label">
+            Would you use this recommendation to design a real evaluation?
+            <select
+              className="chat-input chat-input-sm"
+              value={usableForDesign}
+              onChange={(e) => setUsableForDesign(e.target.value)}
+            >
+              <option value="">Unspecified</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label className="chat-filter-label">
+            What would you have answered differently?
+            <input
+              className="chat-input chat-input-sm"
+              value={wouldAnswerDifferently}
+              onChange={(e) => setWouldAnswerDifferently(e.target.value)}
+            />
+          </label>
           {feedbackNote ? <span className="chat-meta">{feedbackNote}</span> : null}
         </div>
       ) : null}

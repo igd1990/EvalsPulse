@@ -1,0 +1,31 @@
+{
+  "id": "EQ08",
+  "version": "1.0",
+  "category": "evaluator_effectiveness",
+  "question": "Does the response discuss evaluator consistency or self-agreement across repeated judgments?",
+  "importance": "A judge that disagrees with itself cannot support a stable ranking or a pass/fail gate.",
+  "applicable_intents": [
+    "evaluator_reliability",
+    "evaluator_comparison",
+    "protocol_design"
+  ],
+  "evidence_requirements": [
+    "repeat_judgment",
+    "self_agreement",
+    "variance"
+  ],
+  "applicability_conditions": [
+    "The evaluator can be run more than once on the same item"
+  ],
+  "sources": [
+    {
+      "paper_id": "2303.16634",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2606.00093",
+      "section": "unverified"
+    }
+  ],
+  "status": "draft"
+}

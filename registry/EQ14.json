@@ -1,0 +1,27 @@
+{
+  "id": "EQ14",
+  "version": "1.0",
+  "category": "measurement_protocol",
+  "question": "Does the response discuss exceptions, abstentions, or invalid evaluator outputs?",
+  "importance": "Dropping abstentions or invalid outputs can change agreement and accuracy without changing any verdict.",
+  "applicable_intents": [
+    "protocol_design",
+    "metric_selection",
+    "evaluator_reliability"
+  ],
+  "evidence_requirements": [
+    "abstention_handling",
+    "invalid_output",
+    "exclusion_rule"
+  ],
+  "applicability_conditions": [
+    "The evaluator can refuse, abstain, or emit an invalid verdict"
+  ],
+  "sources": [
+    {
+      "paper_id": "2606.00093",
+      "section": "5.1"
+    }
+  ],
+  "status": "active"
+}

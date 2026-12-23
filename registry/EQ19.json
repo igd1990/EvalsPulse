@@ -1,0 +1,28 @@
+{
+  "id": "EQ19",
+  "version": "1.0",
+  "category": "statistical_validity",
+  "question": "Does the response discuss statistical uncertainty, intervals, or error bars for reported evaluation numbers?",
+  "importance": "A point estimate without uncertainty can make a small gap look like a reliable ranking.",
+  "applicable_intents": [
+    "metric_selection",
+    "protocol_design",
+    "evaluation_design",
+    "evaluator_comparison"
+  ],
+  "evidence_requirements": [
+    "uncertainty",
+    "interval_or_error_bar",
+    "sample_size"
+  ],
+  "applicability_conditions": [
+    "The answer cites or recommends a numeric evaluation result"
+  ],
+  "sources": [
+    {
+      "paper_id": "2411.00640",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

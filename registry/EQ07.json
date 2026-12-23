@@ -1,0 +1,32 @@
+{
+  "id": "EQ07",
+  "version": "1.0",
+  "category": "evaluation_design",
+  "question": "Does the response discuss evaluator blind spots or known failure modes?",
+  "importance": "A design that ignores known judge failures will miss the cases the evaluation most needs to catch.",
+  "applicable_intents": [
+    "evaluator_selection",
+    "evaluation_design",
+    "failure_analysis",
+    "failure_detection"
+  ],
+  "evidence_requirements": [
+    "failure_mode",
+    "blind_spot",
+    "when_judge_fails"
+  ],
+  "applicability_conditions": [
+    "The query asks whether an evaluator is reliable enough for a task"
+  ],
+  "sources": [
+    {
+      "paper_id": "2310.07641",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2306.05685",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}
