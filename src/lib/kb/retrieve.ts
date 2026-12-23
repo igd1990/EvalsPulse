@@ -1,4 +1,21 @@
 import { prisma } from "@/lib/db/prisma";
+import {
+  cosine,
+  embedQuery,
+  parseEmbedding,
+} from "@/lib/kb/embed";
+import { tokenize } from "@/lib/kb/tokens";
+
+export { tokenize };
+
+export type RetrievalMode = "lexical" | "vector" | "hybrid";
+
+export type RetrieveFilters = {
+  fullTextOnly?: boolean;
+  arxivIds?: string[];
+  yearFrom?: number;
+  yearTo?: number;
+};
 
 export type EvidenceHit = {
   chunkId: string;
@@ -7,74 +24,14 @@ export type EvidenceHit = {
   sectionPath: string | null;
   text: string;
   score: number;
+  lexicalScore: number;
+  vectorScore: number;
   title: string;
   arxivId: string | null;
   primaryUrl: string;
   year: number | null;
   citationKey: string;
 };
-
-const STOP = new Set([
-  "a",
-  "an",
-  "the",
-  "and",
-  "or",
-  "of",
-  "to",
-  "in",
-  "on",
-  "for",
-  "is",
-  "are",
-  "be",
-  "as",
-  "by",
-  "with",
-  "that",
-  "this",
-  "from",
-  "it",
-  "its",
-  "how",
-  "what",
-  "when",
-  "where",
-  "which",
-  "who",
-  "why",
-  "do",
-  "does",
-  "did",
-  "can",
-  "could",
-  "should",
-  "would",
-  "about",
-  "into",
-  "over",
-  "under",
-  "than",
-  "then",
-  "them",
-  "they",
-  "we",
-  "you",
-  "your",
-  "our",
-  "their",
-  "all",
-  "each",
-  "list",
-  "explain",
-  "according",
-  "original",
-  "paper",
-  "relevant",
-  "section",
-  "sections",
-  "methodology",
-]);
 
 /** Lightweight aliases so practitioners can name papers colloquially. */
 const PAPER_ALIASES: Array<{ match: RegExp; titleHints: string[]; arxivId?: string }> = [
@@ -85,16 +42,18 @@ const PAPER_ALIASES: Array<{ match: RegExp; titleHints: string[]; arxivId?: stri
   { match: /\bmmlu-?pro\b/i, titleHints: ["mmlu-pro"], arxivId: "2406.01574" },
   { match: /\bmmlu\b/i, titleHints: ["massivetask", "multitask language understanding"], arxivId: "2009.03300" },
   { match: /\blost in the middle\b/i, titleHints: ["lost in the middle"], arxivId: "2307.03172" },
+  { match: /\bhumaneval\b/i, titleHints: ["humaneval", "trained on code"], arxivId: "2107.03374" },
+  { match: /\btruthfulqa\b/i, titleHints: ["truthfulqa"], arxivId: "2109.07958" },
+  { match: /\bmt-?bench\b/i, titleHints: ["mt-bench", "chatbot arena"], arxivId: "2306.05685" },
+  { match: /\bgpqa\b/i, titleHints: ["gpqa"], arxivId: "2311.12022" },
+  { match: /\bswe-?bench\b/i, titleHints: ["swe-bench"], arxivId: "2310.06770" },
+  { match: /\bg-?eval\b/i, titleHints: ["g-eval"], arxivId: "2303.16634" },
+  { match: /\blivecodebench\b/i, titleHints: ["livecodebench"], arxivId: "2403.07974" },
+  { match: /\bagentbench\b/i, titleHints: ["agentbench"], arxivId: "2308.03688" },
+  { match: /\bares\b/i, titleHints: ["ares"], arxivId: "2311.09476" },
+  { match: /\brewardbench\b/i, titleHints: ["rewardbench"], arxivId: "2403.13787" },
+  { match: /\bbig-?bench\b/i, titleHints: ["big-bench", "imitation game"], arxivId: "2206.04615" },
 ];
-
-export function tokenize(q: string): string[] {
-  return q
-    .toLowerCase()
-    .replace(/[^a-z0-9.\-\s]/g, " ")
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length > 1 && !STOP.has(t));
-}
 
 function detectFocusedPapers(query: string): {
   arxivIds: Set<string>;
@@ -156,7 +115,6 @@ function scoreChunk(input: {
     }
   }
 
-  // Named-paper focus: strongly prefer the requested document.
   if (arxivId && focusedArxivIds.has(arxivId)) score += 40;
   for (const hint of titleHints) {
     if (titleHay.includes(hint)) score += 20;
@@ -175,7 +133,6 @@ function scoreChunk(input: {
     ]) {
       if (hay.includes(kw)) score += 6;
     }
-    // Prefer methodology / formula chunks over experiment tables or wrap-ups.
     if (hay.includes("we now explain how") || hay.includes("quality aspects can be measured")) {
       score += 18;
     }
@@ -195,16 +152,34 @@ function scoreChunk(input: {
   return score;
 }
 
+function rankMap(hits: Array<{ chunkId: string; score: number }>): Map<string, number> {
+  const sorted = [...hits].sort((a, b) => b.score - a.score);
+  const ranks = new Map<string, number>();
+  sorted.forEach((hit, i) => ranks.set(hit.chunkId, i + 1));
+  return ranks;
+}
+
+function rrf(rank: number | undefined): number {
+  if (!rank) return 0;
+  return 1 / (60 + rank);
+}
+
 /**
- * Lexical retrieval over DocumentChunk (Week 1 — embeddings/pgvector later).
- * Exit criterion: return ranked evidence before any LLM call.
+ * Hybrid retrieval over DocumentChunk.
+ * Lexical scoring always runs. Vector scores join when embeddings exist.
  */
 export async function retrieveEvidence(
   query: string,
-  options: { limit?: number; minScore?: number } = {},
+  options: {
+    limit?: number;
+    minScore?: number;
+    mode?: RetrievalMode;
+    filters?: RetrieveFilters;
+  } = {},
 ): Promise<EvidenceHit[]> {
   const limit = options.limit ?? 8;
   const minScore = options.minScore ?? 2;
+  const mode = options.mode ?? "hybrid";
   const terms = tokenize(query);
   const { arxivIds: focusedArxivIds, titleHints } = detectFocusedPapers(query);
   const wantsMetrics = /metric|faithfulness|relevance|calculat|score|how.*measur/i.test(
@@ -213,7 +188,35 @@ export async function retrieveEvidence(
 
   if (terms.length === 0 && focusedArxivIds.size === 0) return [];
 
+  const yearFrom = options.filters?.yearFrom;
+  const yearTo = options.filters?.yearTo;
+  const arxivFilter = options.filters?.arxivIds?.filter(Boolean);
+  const fullTextOnly = Boolean(options.filters?.fullTextOnly);
+
   const chunks = await prisma.documentChunk.findMany({
+    where: {
+      document: {
+        ...(fullTextOnly
+          ? {
+              OR: [
+                { contentLevel: "full_text" },
+                ...(focusedArxivIds.size
+                  ? [{ arxivId: { in: [...focusedArxivIds] } }]
+                  : []),
+              ],
+            }
+          : {}),
+        ...(arxivFilter?.length ? { arxivId: { in: arxivFilter } } : {}),
+        ...(yearFrom || yearTo
+          ? {
+              year: {
+                ...(yearFrom ? { gte: yearFrom } : {}),
+                ...(yearTo ? { lte: yearTo } : {}),
+              },
+            }
+          : {}),
+      },
+    },
     include: {
       document: {
         select: {
@@ -227,9 +230,20 @@ export async function retrieveEvidence(
     },
   });
 
-  const scored: EvidenceHit[] = [];
+  const lexicalRows: Array<{ chunkId: string; score: number }> = [];
+  const vectorRows: Array<{ chunkId: string; score: number }> = [];
+  const byId = new Map<string, (typeof chunks)[number]>();
+
+  const embedded = chunks.filter((c) => c.embeddingJson && c.embeddingModel);
+  let queryVec: number[] | null = null;
+  if (mode !== "lexical" && embedded.length > 0) {
+    const model = embedded[0]?.embeddingModel;
+    if (model) queryVec = await embedQuery(query, model);
+  }
+
   for (const chunk of chunks) {
-    const score = scoreChunk({
+    byId.set(chunk.id, chunk);
+    const lexicalScore = scoreChunk({
       text: chunk.text,
       title: chunk.document.title,
       arxivId: chunk.document.arxivId,
@@ -239,7 +253,34 @@ export async function retrieveEvidence(
       titleHints,
       wantsMetrics,
     });
-    if (score < minScore) continue;
+    if (lexicalScore > 0) lexicalRows.push({ chunkId: chunk.id, score: lexicalScore });
+
+    if (queryVec) {
+      const vec = parseEmbedding(chunk.embeddingJson);
+      if (vec) vectorRows.push({ chunkId: chunk.id, score: cosine(queryVec, vec) });
+    }
+  }
+
+  const lexRanks = rankMap(lexicalRows);
+  const vecRanks = rankMap(vectorRows);
+  const lexScore = new Map(lexicalRows.map((r) => [r.chunkId, r.score]));
+  const vecScore = new Map(vectorRows.map((r) => [r.chunkId, r.score]));
+
+  const scored: EvidenceHit[] = [];
+  for (const chunk of chunks) {
+    const lexical = lexScore.get(chunk.id) ?? 0;
+    const vector = vecScore.get(chunk.id) ?? 0;
+    let score = lexical;
+    if (mode === "vector") {
+      score = vector * 100;
+    } else if (mode === "hybrid" && queryVec) {
+      score = lexical + rrf(lexRanks.get(chunk.id)) * 40 + rrf(vecRanks.get(chunk.id)) * 40;
+    }
+    if (mode === "lexical" && lexical < minScore) continue;
+    if (mode === "vector" && vector <= 0) continue;
+    if (mode === "hybrid" && lexical < minScore && vector < 0.15) continue;
+    if (score <= 0) continue;
+
     const arxivId = chunk.document.arxivId;
     scored.push({
       chunkId: chunk.id,
@@ -247,7 +288,9 @@ export async function retrieveEvidence(
       chunkIndex: chunk.chunkIndex,
       sectionPath: chunk.sectionPath,
       text: chunk.text,
-      score,
+      score: Number(score.toFixed(4)),
+      lexicalScore: lexical,
+      vectorScore: Number(vector.toFixed(4)),
       title: chunk.document.title,
       arxivId,
       primaryUrl: chunk.document.primaryUrl,
@@ -260,7 +303,6 @@ export async function retrieveEvidence(
 
   scored.sort((a, b) => b.score - a.score || a.chunkIndex - b.chunkIndex);
 
-  // If the query names a paper, allow more chunks from that paper.
   const focused =
     focusedArxivIds.size > 0
       ? scored.filter((h) => h.arxivId && focusedArxivIds.has(h.arxivId))
@@ -269,8 +311,6 @@ export async function retrieveEvidence(
 
   const counts = new Map<string, number>();
   const diversified: EvidenceHit[] = [];
-
-  // Prefer focused-paper hits first.
   const ordered = focused.length > 0 ? [...focused, ...scored] : scored;
   const seenChunk = new Set<string>();
   for (const hit of ordered) {

@@ -136,9 +136,10 @@ export async function ingestSeedCorpus(options?: {
 }
 
 export async function kbStats() {
-  const [documents, chunks] = await Promise.all([
+  const [documents, chunks, embedded] = await Promise.all([
     prisma.researchDocument.count(),
     prisma.documentChunk.count(),
+    prisma.documentChunk.count({ where: { embeddingJson: { not: null } } }),
   ]);
-  return { documents, chunks };
+  return { documents, chunks, embedded };
 }

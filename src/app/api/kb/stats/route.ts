@@ -24,6 +24,7 @@ export async function GET() {
       ok: true,
       documentCount: stats.documents,
       chunkCount: stats.chunks,
+      embeddedCount: stats.embedded,
       documents: docs.map((d) => ({
         id: d.id,
         arxivId: d.arxivId,

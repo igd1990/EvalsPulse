@@ -151,26 +151,44 @@ No app rewrite required — same schema shape, adapters, and env-based OpenAI cl
 - Ranking beyond weekly highlight priority labels
 - Auth / multi-user accounts
 
-## Chat KB (Week 1 + minimal chat)
+## Chat KB + EvalsPulse Chat
 
-Additive research knowledge base on top of the feed (SQLite; embeddings/pgvector later).
+Additive research knowledge base on top of the feed. SQLite stores portable JSON embeddings; Postgres/pgvector is the later host swap, not a second vector product.
 
 ```bash
 npx prisma migrate dev
 npm run kb:seed              # fetch 20 seed arXiv papers → documents + chunks
+npm run kb:embed             # local hash vectors, or OpenAI embeddings if key set
 npm run kb:seed -- --limit 5 # smaller smoke run
 npm run dev                  # feed at / ; chat at /chat
 ```
 
-- Lexical retrieval runs **before** any LLM call (`POST /api/chat`).
+Chat (`POST /api/chat`):
+
+- Hybrid retrieve (lexical + vector) runs **before** any LLM call.
+- Follow-ups reuse a session; filters: full-text only, year, arXiv ids.
+- Answers use `[n]` citations. Off-corpus questions (for example Selenium setup) are refused.
 - Without `OPENAI_API_KEY`, chat returns retrieval-only evidence.
-- Prefer-full-text seed papers also try ar5iv HTML (falls back to abstract).
+- Optional `EVALSPULSE_BETA_CODE` gates the private beta. Feedback stores helpful/not + a short comment, not an email.
+- Traces record retrieve/generate timing. Question text is stored locally by default and redacted when a beta code is set unless `EVALSPULSE_STORE_CHAT_QUERIES=true`.
+
+EvalsPulseBench:
+
+```bash
+npm run bench:retrieve   # hit@5 against evals/golden.json
+npm run bench:ablate     # lexical vs hybrid
+npm run bench:generate   # answer/refuse + citation-index checks
+npm run bench:export     # JSONL for ai_qual_evals
+```
 
 Docs:
 
 - [`docs/chat-mvp-day1-audit.md`](docs/chat-mvp-day1-audit.md)
 - [`docs/document-schema-draft.md`](docs/document-schema-draft.md)
 - [`docs/chat-mvp-plan-notes.md`](docs/chat-mvp-plan-notes.md)
+- [`docs/chat-mvp-implementation.md`](docs/chat-mvp-implementation.md)
+- [`docs/ai-qual-evals-bridge.md`](docs/ai-qual-evals-bridge.md)
+- [`docs/private-beta.md`](docs/private-beta.md)
 - [`research/seed-corpus-20.md`](research/seed-corpus-20.md)
 - [`research/paperqa2.md`](research/paperqa2.md)
 
