@@ -36,11 +36,129 @@ model Item {
   aiSummarizedAt DateTime?
   state         ItemState?
   itemLabels    ItemLabel[]
+  /// Optional chat-KB document when this feed item is a curated paper.
+  researchDocument ResearchDocument?
 
   @@unique([sourceId, externalId])
   @@index([publishedAt])
   @@index([autoLabeledAt])
   @@index([aiSummarizedAt])
+}
+
+/// Curated research document for chat KB (additive; feed Item stays discovery).
+model ResearchDocument {
+  id                String   @id @default(cuid())
+  itemId            String?  @unique
+  item              Item?    @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  arxivId           String?
+  doi               String?
+  externalKey       String
+  version           String?
+  title             String
+  authorsJson       String   @default("[]")
+  abstract          String?
+  year              Int?
+  venue             String?
+  primaryUrl        String
+  pdfUrl            String?
+  htmlUrl           String?
+  sourceKind        String // arxiv | manual | acl | openreview | other
+  sourcePermission  String   @default("unknown") // open | restricted | unknown
+  contentLevel      String   @default("abstract_only") // abstract_only | full_text | partial
+  ingestedAt        DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  ingestStatus      String   @default("pending") // pending | extracted | chunked | failed
+  extractionQuality String? // high | medium | low | failed
+  extractionNotes   String?
+  contentHash       String?
+  tagsJson          String   @default("[]")
+  chunks            DocumentChunk[]
+
+  @@unique([externalKey])
+  @@index([arxivId])
+  @@index([doi])
+  @@index([ingestedAt])
+  @@index([ingestStatus])
+}
+
+model DocumentChunk {
+  id                String   @id @default(cuid())
+  documentId        String
+  document          ResearchDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex        Int
+  sectionPath       String?
+  pageStart         Int?
+  pageEnd           Int?
+  text              String
+  tokenCount        Int?
+  contentHash       String
+  chunkerVersion    String
+  extractionQuality String?
+  /// JSON float array; portable until Postgres/pgvector cutover.
+  embeddingJson     String?
+  embeddingModel    String?
+  embeddedAt        DateTime?
+  createdAt         DateTime @default(now())
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId])
+  @@index([contentHash])
+  @@index([embeddingModel])
+}
+
+/// Local chat session (follow-ups). No account identity.
+model ChatSession {
+  id          String         @id @default(cuid())
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  /// Optional hashed invite/visitor marker; never stores email.
+  visitorHash String?
+  messages    ChatMessage[]
+  traces      ChatTrace[]
+  feedback    ChatFeedback[]
+}
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      String // user | assistant
+  content   String
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId])
+}
+
+/// Per-turn retrieval/generation trace. Question text may be redacted.
+model ChatTrace {
+  id            String      @id @default(cuid())
+  sessionId     String
+  session       ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question      String
+  retrievalQuery String
+  mode          String
+  model         String?
+  retrievalMode String
+  retrieveMs    Int
+  generateMs    Int
+  evidenceJson  String
+  createdAt     DateTime    @default(now())
+
+  @@index([sessionId])
+  @@index([createdAt])
+}
+
+model ChatFeedback {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  traceId   String?
+  helpful   Boolean
+  comment   String?
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId])
+  @@index([traceId])
 }
 
 model ItemState {

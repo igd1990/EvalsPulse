@@ -40,6 +40,11 @@ prisma/*.db-journal
 *.db
 *.db-journal
 
+# bench run artifacts
+evals/last-retrieve.json
+evals/last-ablate.json
+evals/last-generate.json
+
 # vercel
 .vercel
 
