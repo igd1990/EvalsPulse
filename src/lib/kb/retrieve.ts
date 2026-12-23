@@ -30,6 +30,7 @@ export type EvidenceHit = {
   arxivId: string | null;
   primaryUrl: string;
   year: number | null;
+  paperVersion: string | null;
   citationKey: string;
 };
 
@@ -53,6 +54,11 @@ const PAPER_ALIASES: Array<{ match: RegExp; titleHints: string[]; arxivId?: stri
   { match: /\bares\b/i, titleHints: ["ares"], arxivId: "2311.09476" },
   { match: /\brewardbench\b/i, titleHints: ["rewardbench"], arxivId: "2403.13787" },
   { match: /\bbig-?bench\b/i, titleHints: ["big-bench", "imitation game"], arxivId: "2206.04615" },
+  { match: /\bllmbar\b/i, titleHints: ["instruction following"], arxivId: "2310.07641" },
+  { match: /\bragtruth\b/i, titleHints: ["ragtruth"], arxivId: "2401.00396" },
+  { match: /\bresearchqa\b/i, titleHints: ["researchqa"], arxivId: "2509.00496" },
+  { match: /\bself-?rag\b/i, titleHints: ["self-rag"], arxivId: "2310.11511" },
+  { match: /\btrust or escalate\b/i, titleHints: ["trust or escalate"], arxivId: "2407.18370" },
 ];
 
 function detectFocusedPapers(query: string): {
@@ -225,6 +231,7 @@ export async function retrieveEvidence(
           arxivId: true,
           primaryUrl: true,
           year: true,
+          version: true,
         },
       },
     },
@@ -295,6 +302,7 @@ export async function retrieveEvidence(
       arxivId,
       primaryUrl: chunk.document.primaryUrl,
       year: chunk.document.year,
+      paperVersion: chunk.document.version,
       citationKey: arxivId
         ? `arXiv:${arxivId}#${chunk.sectionPath ?? "chunk"}-${chunk.chunkIndex}`
         : `${chunk.document.id}#${chunk.chunkIndex}`,

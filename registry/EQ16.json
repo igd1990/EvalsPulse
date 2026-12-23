@@ -1,0 +1,27 @@
+{
+  "id": "EQ16",
+  "version": "1.0",
+  "category": "uncertainty_management",
+  "question": "Does the response discuss evaluator confidence or calibration?",
+  "importance": "A judge that is confidently wrong is more dangerous than one that abstains.",
+  "applicable_intents": [
+    "evaluator_reliability",
+    "evaluator_selection",
+    "failure_detection"
+  ],
+  "evidence_requirements": [
+    "confidence",
+    "calibration",
+    "selective_evaluation"
+  ],
+  "applicability_conditions": [
+    "The evaluator emits a score, preference, or confidence"
+  ],
+  "sources": [
+    {
+      "paper_id": "2407.18370",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

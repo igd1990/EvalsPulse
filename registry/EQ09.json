@@ -1,0 +1,32 @@
+{
+  "id": "EQ09",
+  "version": "1.0",
+  "category": "evaluator_effectiveness",
+  "question": "Does the response discuss how ground truth is defined and how labels were obtained?",
+  "importance": "Failure-detection and agreement numbers are not interpretable without the reference labels.",
+  "applicable_intents": [
+    "evaluator_selection",
+    "failure_detection",
+    "evaluation_design",
+    "protocol_design"
+  ],
+  "evidence_requirements": [
+    "ground_truth_definition",
+    "label_source",
+    "annotation_quality"
+  ],
+  "applicability_conditions": [
+    "The evaluation depends on reference labels or expert judgments"
+  ],
+  "sources": [
+    {
+      "paper_id": "2310.07641",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2401.00396",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

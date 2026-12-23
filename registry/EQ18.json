@@ -1,0 +1,31 @@
+{
+  "id": "EQ18",
+  "version": "1.0",
+  "category": "measurement_protocol",
+  "question": "Does the response discuss coverage of the evaluation dimensions that matter for the query?",
+  "importance": "A high score on one dimension can hide missing coverage of the criteria the practitioner cares about.",
+  "applicable_intents": [
+    "evaluation_design",
+    "protocol_design",
+    "metric_selection"
+  ],
+  "evidence_requirements": [
+    "coverage",
+    "missing_dimension",
+    "rubric_scope"
+  ],
+  "applicability_conditions": [
+    "The evaluation uses multiple criteria or a rubric"
+  ],
+  "sources": [
+    {
+      "paper_id": "2606.00093",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2509.00496",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

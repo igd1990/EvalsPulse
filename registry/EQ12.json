@@ -1,0 +1,31 @@
+{
+  "id": "EQ12",
+  "version": "1.0",
+  "category": "robustness",
+  "question": "Does the response discuss whether evaluator performance transfers across domains, models, or tasks?",
+  "importance": "A judge validated on one domain may not remain reliable on the practitioner's target domain.",
+  "applicable_intents": [
+    "evaluator_selection",
+    "evaluator_reliability",
+    "evaluation_design"
+  ],
+  "evidence_requirements": [
+    "target_domain",
+    "transfer_result",
+    "out_of_domain_limit"
+  ],
+  "applicability_conditions": [
+    "The intended use differs from the papers' evaluation setting"
+  ],
+  "sources": [
+    {
+      "paper_id": "2401.00396",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2509.00496",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

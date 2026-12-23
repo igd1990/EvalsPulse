@@ -754,6 +754,23 @@ code {
   font-size: 0.9rem;
 }
 
+.chat-research {
+  margin-top: 1rem;
+}
+
+.chat-research ul,
+.chat-research ol {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.chat-research li {
+  margin: 0 0 0.45rem;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
 .error-banner {
   margin: 0.75rem 0;
   color: var(--danger);

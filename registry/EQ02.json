@@ -1,0 +1,32 @@
+{
+  "id": "EQ02",
+  "version": "1.0",
+  "category": "evaluation_design",
+  "question": "Does the response discuss metric selection and why the chosen metrics fit the evaluation objective?",
+  "importance": "A metric that does not match the objective can make two systems look comparable when they are not.",
+  "applicable_intents": [
+    "metric_selection",
+    "evaluation_design",
+    "evaluator_selection",
+    "protocol_design"
+  ],
+  "evidence_requirements": [
+    "metric_definition",
+    "metric_rationale",
+    "objective_alignment"
+  ],
+  "applicability_conditions": [
+    "The query asks which metric to use or how to interpret a reported score"
+  ],
+  "sources": [
+    {
+      "paper_id": "2606.00093",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2309.15217",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

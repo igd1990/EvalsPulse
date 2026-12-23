@@ -1,0 +1,31 @@
+{
+  "id": "EQ05",
+  "version": "1.0",
+  "category": "robustness",
+  "question": "Does the response discuss order sensitivity in pairwise or comparative evaluation?",
+  "importance": "A judge that changes its verdict when outputs are swapped is not a stable comparator.",
+  "applicable_intents": [
+    "evaluator_reliability",
+    "evaluator_comparison",
+    "failure_analysis"
+  ],
+  "evidence_requirements": [
+    "pairwise_protocol",
+    "order_swap_result",
+    "position_bias"
+  ],
+  "applicability_conditions": [
+    "The evaluator compares two or more outputs"
+  ],
+  "sources": [
+    {
+      "paper_id": "2310.07641",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2306.05685",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

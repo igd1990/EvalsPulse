@@ -44,6 +44,10 @@ prisma/*.db-journal
 evals/last-retrieve.json
 evals/last-ablate.json
 evals/last-generate.json
+evals/last-selector.json
+evals/last-research.json
+evals/experiment-results.json
+evals/experiment-results.csv
 
 # vercel
 .vercel
