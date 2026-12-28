@@ -25,6 +25,8 @@
     "bench:research": "tsx scripts/research-bench.ts",
     "bench:experiments": "tsx scripts/research-bench.ts --experiments",
     "bench:failures": "tsx scripts/failure-list.ts",
+    "bench:adaptive": "tsx scripts/adaptive-bench.ts",
+    "check:sufficiency": "tsx scripts/sufficiency-check.ts",
     "feedback:export": "tsx scripts/export-researcher-feedback.ts",
     "postinstall": "prisma generate"
   },

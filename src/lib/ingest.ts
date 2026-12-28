@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { adapters } from "@/lib/sources";
 import { canonicalizeUrl, type NormalizedItem } from "@/lib/sources/types";
 import { summarizeItems, type SummarizeRunResult } from "@/lib/summarize";
+import { warmResearchCacheFromFeed } from "@/lib/kb/paper-cache";
 import { LEGACY_SUMMARY_TRUNCATE } from "@/lib/text-limits";
 
 export type IngestResult = {
@@ -173,6 +174,10 @@ export async function runIngestAndLabel(
   let summarize: SummarizeRunResult | undefined;
   if (shouldSummarize && pipelineIds.length > 0) {
     summarize = await summarizeItems(pipelineIds);
+  }
+
+  if (!sourceFilter || sourceFilter === "arxiv") {
+    await warmResearchCacheFromFeed();
   }
 
   return { ingest: results, autoLabel, summarize };

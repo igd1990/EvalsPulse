@@ -52,6 +52,9 @@ export function initializeMatrix(selected: SelectedCriterion[]): EvidenceMatrix 
         criterion.applicability === "not_applicable"
           ? criterion.reason
           : "No evidence assessed yet.",
+      evidenceScope: "none",
+      contextFit: "none",
+      missingEvidence: null,
     })),
   };
 }
@@ -60,6 +63,7 @@ export function assessEvidence(
   selected: SelectedCriterion[],
   evidence: EvidenceRecord[],
   tracer?: QueryTracer,
+  preferDomain?: string | null,
 ): EvidenceMatrix {
   const t0 = Date.now();
   const rows: MatrixRow[] = selected.map((criterion) => {
@@ -71,9 +75,23 @@ export function assessEvidence(
         status: "not_applicable",
         evidence: [],
         notes: criterion.reason,
+        evidenceScope: "none",
+        contextFit: "none",
+        missingEvidence: null,
       };
     }
-    const rowsFor = evidence.filter((row) => row.criterionId === criterion.id);
+    const rowsFor = evidence
+      .filter((row) => row.criterionId === criterion.id)
+      .sort((a, b) => {
+        if (!preferDomain || preferDomain === "general") return b.score - a.score;
+        const pattern =
+          preferDomain === "healthcare"
+            ? /\b(health\s*care|healthcare|clinical (?:evaluation|setting|nlp|llm|trial)|medical (?:evaluation|llm|ai|nlp)|biomedical evaluation)\b/i
+            : new RegExp(preferDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        const aHit = pattern.test(`${a.title} ${a.excerpt}`) ? 1 : 0;
+        const bHit = pattern.test(`${b.title} ${b.excerpt}`) ? 1 : 0;
+        return bHit - aHit || b.score - a.score;
+      });
     const covered = new Set(rowsFor.flatMap((row) => row.matchedRequirements));
     let status: MatrixRow["status"] = "missing";
     if (rowsFor.length > 0 && hasConflict(rowsFor)) status = "conflicting";
@@ -90,6 +108,9 @@ export function assessEvidence(
         status === "missing"
           ? "Retrieval did not establish this claim. Missing does not mean no research exists."
           : `${rowsFor.length} evidence records; matched ${[...covered].join(", ") || "question terms"}.`,
+      evidenceScope: rowsFor.length ? "general" : "none",
+      contextFit: rowsFor.length ? "indirect" : "none",
+      missingEvidence: null,
     };
   });
   const matrix = { rows };

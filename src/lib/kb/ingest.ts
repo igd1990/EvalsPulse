@@ -70,7 +70,7 @@ export async function ingestSeedPaper(paper: SeedPaper): Promise<KbIngestResult>
         pdfUrl: payload.pdfUrl,
         htmlUrl: payload.htmlUrl,
         sourceKind: "arxiv",
-        sourcePermission: "open",
+        sourcePermission: payload.sourcePermission === "unknown" ? "open" : payload.sourcePermission,
         contentLevel: payload.contentLevel,
         ingestStatus: "chunked",
         extractionQuality: payload.extractionQuality,

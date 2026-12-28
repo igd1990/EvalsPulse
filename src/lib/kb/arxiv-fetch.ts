@@ -1,3 +1,6 @@
+import { fetchArxivApi } from "@/lib/sources/arxiv-gate";
+import { permissionFromLicense } from "@/lib/kb/arxiv-search";
+
 export type ArxivSection = {
   sectionPath: string;
   text: string;
@@ -18,6 +21,8 @@ export type ArxivPaperPayload = {
   contentLevel: "abstract_only" | "partial" | "full_text";
   extractionQuality: "high" | "medium" | "low";
   extractionNotes: string;
+  licenseUrl: string | null;
+  sourcePermission: "open" | "restricted" | "unknown";
 };
 
 function textBetween(xml: string, tag: string): string {
@@ -46,9 +51,9 @@ export async function fetchArxivPaper(
   const id = arxivId.replace(/v\d+$/i, "");
   let res: Response | null = null;
   for (let attempt = 0; attempt < 5; attempt++) {
-    res = await fetch(
+    res = await fetchArxivApi(
       `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(id)}`,
-      { headers: { "User-Agent": "EvalsPulse/0.1 (local; research KB)" } },
+      "EvalsPulse/0.1 (local; research KB)",
     );
     if (res.ok) break;
     if (res.status !== 429 && res.status !== 503) {
@@ -74,6 +79,10 @@ export async function fetchArxivPaper(
   const idUrl = textBetween(entry, "id");
   const versionMatch = idUrl.match(/v(\d+)\s*$/i);
   const version = versionMatch ? `v${versionMatch[1]}` : null;
+  const licenseUrl =
+    entry.match(/<arxiv:license[^>]*href="([^"]+)"/i)?.[1] ??
+    entry.match(/<link[^>]*title="license"[^>]*href="([^"]+)"/i)?.[1] ??
+    null;
 
   let fullText: string | null = null;
   let sections: ArxivSection[] = [];
@@ -127,6 +136,8 @@ export async function fetchArxivPaper(
     contentLevel,
     extractionQuality,
     extractionNotes,
+    licenseUrl,
+    sourcePermission: permissionFromLicense(licenseUrl),
   };
 }
 

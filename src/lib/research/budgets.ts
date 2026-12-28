@@ -14,7 +14,14 @@ export function getResearchBudgets(): ResearchBudgets {
     maxRevisions: envInt("EVALSPULSE_MAX_REVISIONS", 1),
     latencyBudgetMs: envInt("EVALSPULSE_LATENCY_BUDGET_MS", 90_000),
     tokenBudget: envInt("EVALSPULSE_TOKEN_BUDGET", 24_000),
+    externalRetrievalBudgetMs: envInt("EVALSPULSE_EXTERNAL_RETRIEVAL_BUDGET_MS", 15_000),
   };
+}
+
+export function liveArxivEnabled(): boolean {
+  const flag = process.env.EVALSPULSE_LIVE_ARXIV?.trim().toLowerCase();
+  if (flag === "false" || flag === "0") return false;
+  return true;
 }
 
 export type BudgetState = {

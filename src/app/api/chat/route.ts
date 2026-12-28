@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { flushPaperCache } from "@/lib/kb/paper-cache";
 import { answerWithKb } from "@/lib/kb/chat";
 import { retrieveEvidence, type RetrievalMode } from "@/lib/kb/retrieve";
 import type { PipelineId } from "@/lib/research/types";
@@ -81,7 +82,9 @@ export async function POST(req: NextRequest) {
       filters: body.filters,
       retrievalMode: body.retrievalMode ?? "hybrid",
       pipeline: body.pipeline ?? "F",
+      deferCacheWrite: true,
     });
+    after(() => flushPaperCache());
     const envDebug = getEnvDebug();
     const res = NextResponse.json({
       ok: true,

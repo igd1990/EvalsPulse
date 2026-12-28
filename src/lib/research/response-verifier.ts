@@ -20,7 +20,9 @@ function heuristicVerify(
   }
   const required = selected.filter((row) => row.applicability === "required");
   const missing = matrix.rows.filter(
-    (row) => row.applicability === "required" && row.status === "missing",
+    (row) =>
+      row.applicability === "required" &&
+      (row.status === "missing" || row.status === "partial"),
   );
   const coverage = required
     .filter((row) => answer.includes(row.id) || answer.toLowerCase().includes(row.question.slice(0, 24).toLowerCase()))
@@ -62,15 +64,26 @@ export async function verifyResponse(input: {
       "Check evidence sufficiency, contradictions, limitations, source support, and rubric coverage.",
       "Return JSON with evidenceSufficient, contradictionsRepresented, limitationsCommunicated, unsupportedClaims, rubricCoverage, requiresRevision, notes.",
       "A second model call is not automatically correct. Flag unsupported claims conservatively.",
+      "Reject an answer that treats general evidence as establishing a domain-specific protocol.",
+      "Reject a turn when the matrix and the answer disagree about whether a required criterion is established.",
     ].join(" "),
     user: JSON.stringify({
       answer: input.answer,
       matrix: input.matrix.rows.map((row) => ({
         id: row.criterionId,
+        question: row.question,
         status: row.status,
         applicability: row.applicability,
+        evidenceScope: row.evidenceScope,
+        contextFit: row.contextFit,
+        missingEvidence: row.missingEvidence,
+        excerpts: row.evidence.slice(0, 2).map((item) => item.excerpt.slice(0, 280)),
       })),
-      evidenceKeys: input.hits.map((hit, i) => ({ n: i + 1, key: hit.citationKey })),
+      evidence: input.hits.map((hit, i) => ({
+        n: i + 1,
+        key: hit.citationKey,
+        excerpt: hit.text.slice(0, 280),
+      })),
     }),
   });
   const result: VerificationResult = {

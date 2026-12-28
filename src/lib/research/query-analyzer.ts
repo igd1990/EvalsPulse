@@ -48,10 +48,18 @@ function heuristicProfile(query: string): QueryProfile {
       : /\binstruction\b/i.test(query)
         ? "instruction_following"
         : "unspecified",
-    domain: /\brag\b/i.test(query) ? "RAG" : "general",
+    domain: inferNamedDomain(query) ?? "general",
     task: /\bdetect(?:ion|ing|s|ed)?\b/.test(q) ? "failure_detection" : "evaluation",
     requires_empirical_evidence: true,
   };
+}
+
+export function inferNamedDomain(query: string): string | null {
+  if (/\b(health\s*care|healthcare|clinical|clinician|medical|medicine|patients?|hospitals?)\b/i.test(query)) {
+    return "healthcare";
+  }
+  if (/\brag\b/i.test(query)) return "RAG";
+  return null;
 }
 
 function normalizeProfile(raw: Partial<QueryProfile>, fallback: QueryProfile): QueryProfile {
@@ -65,7 +73,7 @@ function normalizeProfile(raw: Partial<QueryProfile>, fallback: QueryProfile): Q
     evaluation_objective: String(
       raw.evaluation_objective || fallback.evaluation_objective,
     ),
-    domain: String(raw.domain || fallback.domain),
+    domain: fallback.domain !== "general" ? fallback.domain : String(raw.domain || fallback.domain),
     task: String(raw.task || fallback.task),
     requires_empirical_evidence:
       typeof raw.requires_empirical_evidence === "boolean"
@@ -88,6 +96,7 @@ export async function analyzeQuery(
       "Extract a structured evaluation-research profile.",
       "Return JSON with keys intent, target, evaluator, evaluation_objective, domain, task, requires_empirical_evidence.",
       `intent must be one of: ${INTENTS.join(", ")}.`,
+      "domain is the application setting named by the query, such as healthcare, RAG, or general.",
     ].join(" "),
     user: query,
   });
@@ -96,7 +105,7 @@ export async function analyzeQuery(
     stage: "query_analysis",
     moduleName: "queryAnalyzer",
     inputSummary: query,
-    decision: `intent=${profile.intent}; objective=${profile.evaluation_objective}`,
+    decision: `intent=${profile.intent}; domain=${profile.domain}; objective=${profile.evaluation_objective}`,
     output: profile,
     latencyMs: Date.now() - t0,
   });

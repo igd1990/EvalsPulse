@@ -16,7 +16,12 @@ import type { SearchQuery, SelectedCriterion } from "@/lib/research/types";
 import { hybridSearch } from "@/lib/research/evidence-retriever";
 import { extractEvidence, mergeAndDeduplicate } from "@/lib/research/evidence-extractor";
 import { assessEvidence, initializeMatrix } from "@/lib/research/evidence-matrix";
+import { applySufficiency } from "@/lib/research/evidence-sufficiency";
 import { detectRequiredGaps } from "@/lib/research/gap-detector";
+import { runAdaptiveRetrieval } from "@/lib/research/adaptive-retrieval";
+import { flushPaperCache } from "@/lib/kb/paper-cache";
+import { liveArxivEnabled } from "@/lib/research/budgets";
+import type { AdaptiveRetrievalStats } from "@/lib/research/types";
 import {
   baselineLlmAnswer,
   retrievalOnlyAnswer,
@@ -48,6 +53,22 @@ function takeBudgetedQueries(
       !(query.criterionId && required.has(query.criterionId)),
   );
   return [...original, ...requiredQueries, ...rest].slice(0, remaining);
+}
+
+function citationHits(hits: EvidenceHit[], fetchedIds: string[]): EvidenceHit[] {
+  const fetched = new Set(fetchedIds);
+  const preferred = hits.filter(
+    (hit) => hit.chunkId.startsWith("live:") || (hit.arxivId != null && fetched.has(hit.arxivId)),
+  );
+  const seen = new Set<string>();
+  const ordered: EvidenceHit[] = [];
+  for (const hit of [...preferred.slice(0, 6), ...hits]) {
+    if (seen.has(hit.chunkId)) continue;
+    seen.add(hit.chunkId);
+    ordered.push(hit);
+    if (ordered.length >= 12) break;
+  }
+  return ordered;
 }
 
 function toCitations(hits: EvidenceHit[]): ChatCitation[] {
@@ -83,6 +104,8 @@ export async function answerResearchQuery(
     retrievalMode?: RetrievalMode;
     persist?: boolean;
     pipeline?: PipelineId;
+    liveArxiv?: boolean;
+    deferCacheWrite?: boolean;
   } = {},
 ): Promise<ChatAnswer> {
   const q = question.trim();
@@ -324,20 +347,65 @@ export async function answerResearchQuery(
     const extracted = extractEvidence(hits, frozen, tracer);
     const before = evidence.length;
     evidence = mergeAndDeduplicate(evidence, extracted);
-    matrix = assessEvidence(frozen, evidence, tracer);
+    matrix = assessEvidence(frozen, evidence, tracer, profile.domain);
+    matrix = await applySufficiency({
+      query: retrievalQuery,
+      profile,
+      selected: frozen,
+      matrix,
+      tracer,
+      budget,
+    });
     const gaps = flags.gaps ? detectRequiredGaps(frozen, matrix, tracer) : [];
     if (!flags.gaps || gaps.length === 0 || evidence.length === before) break;
     searchQueries = generateGapQueries(gaps, retrievalQuery, profile);
   }
 
+  let adaptive: AdaptiveRetrievalStats | undefined;
+  if (flags.gaps) {
+    const gaps = detectRequiredGaps(frozen, matrix);
+    if (gaps.length > 0) {
+      const expanded = await runAdaptiveRetrieval({
+        query: retrievalQuery,
+        profile,
+        selected: frozen,
+        hits,
+        evidence,
+        matrix,
+        liveArxiv: options.liveArxiv ?? liveArxivEnabled(),
+        deadlineMs: budgets.externalRetrievalBudgetMs,
+        tracer,
+        budget,
+      });
+      hits = expanded.hits;
+      evidence = expanded.evidence;
+      matrix = expanded.matrix;
+      adaptive = expanded.stats;
+    }
+  }
+
   const retrieveMs = Date.now() - tRetrieve;
+  if (options.deferCacheWrite !== true) {
+    const written = await flushPaperCache();
+    if (written > 0) {
+      await tracer.stage({
+        stage: "cache_write",
+        moduleName: "paperCache",
+        inputSummary: `${written} papers`,
+        decision: `cached ${written} papers`,
+        output: { written },
+        latencyMs: 0,
+      });
+    }
+  }
   if (hits.length === 0) {
     return empty(
       "Insufficient evidence in the EvalsPulse knowledge base for this question. Seed the research corpus with `npm run kb:seed`.",
     );
   }
 
-  const citations = toCitations(hits.slice(0, 12));
+  const answerHits = citationHits(hits, adaptive?.papersFetched ?? []);
+  const citations = toCitations(answerHits);
   const tGen = Date.now();
   let generated = getLlmConfig()
     ? await synthesizeAnswer({
@@ -345,7 +413,7 @@ export async function answerResearchQuery(
         profile,
         selected: frozen,
         matrix,
-        hits: hits.slice(0, 12),
+        hits: answerHits,
         tracer,
         budget,
       })
@@ -355,7 +423,7 @@ export async function answerResearchQuery(
     answer: generated.answer,
     selected: frozen,
     matrix,
-    hits: hits.slice(0, 12),
+    hits: answerHits,
     tracer,
     budget,
   });
@@ -371,7 +439,7 @@ export async function answerResearchQuery(
       profile,
       selected: frozen,
       matrix,
-      hits: hits.slice(0, 12),
+      hits: answerHits,
       tracer,
       budget,
       revisionNotes: verification.notes,
@@ -380,7 +448,7 @@ export async function answerResearchQuery(
       answer: generated.answer,
       selected: frozen,
       matrix,
-      hits: hits.slice(0, 12),
+      hits: answerHits,
       tracer,
       budget,
     });
@@ -419,5 +487,6 @@ export async function answerResearchQuery(
     gaps,
     retrieveMs,
     generateMs: Date.now() - tGen,
+    adaptiveRetrieval: adaptive,
   });
 }

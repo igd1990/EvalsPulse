@@ -1,4 +1,5 @@
 import { isEvalsRelevant } from "@/lib/relevance";
+import { fetchArxivApi } from "@/lib/sources/arxiv-gate";
 import {
   canonicalizeUrl,
   type NormalizedItem,
@@ -130,9 +131,7 @@ export const arxivAdapter: SourceAdapter = {
   name: "arXiv",
   kind: "arxiv",
   async fetchNew() {
-    const res = await fetch(ARXIV_API, {
-      headers: { "User-Agent": "EvalsPulse/0.1 (local; research feed)" },
-    });
+    const res = await fetchArxivApi(ARXIV_API, "EvalsPulse/0.1 (local; research feed)");
     if (!res.ok) {
       throw new Error(`arXiv API ${res.status}: ${await res.text()}`);
     }
