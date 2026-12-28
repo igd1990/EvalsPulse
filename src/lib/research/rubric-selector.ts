@@ -27,7 +27,8 @@ function heuristicApplicability(
     EQ07: /\b(fail|failure|blind spot|reliable|bias)\b/,
     EQ09: /\b(ground truth|label|annotat|hallucination)\b/,
     EQ11: /\b(adversarial|attack|robust)\b/,
-    EQ12: /\b(domain|transfer|across|rag application)\b/,
+    EQ08: /\b(consistent|consistency|self-agreement|repeated judgments?|repeatability)\b/,
+    EQ12: /\b(transfer|transferability|across (?:domains|models|tasks|healthcare|aerospace)|out[- ]of[- ]domain)\b/,
     EQ13: /\b(data selection|which cases|include)\b/,
     EQ14: /\b(abstain|abstentions?|invalid outputs?|exceptions?)\b/,
     EQ15: /\b(aggregat|pool)\b/,
@@ -46,7 +47,7 @@ function heuristicApplicability(
   if (requiredByKeyword[rubric.id]?.test(q)) {
     return {
       applicability: "required",
-      reason: `Query terms activate ${rubric.id}.`,
+      reason: `The query asks about ${rubric.id === "EQ08" ? "evaluator consistency" : rubric.id === "EQ12" ? "transfer across settings" : rubric.question.replace(/\?$/, "").toLowerCase()}.`,
     };
   }
   if (
@@ -60,17 +61,36 @@ function heuristicApplicability(
   }
   if (
     profile.intent === "evaluation_design" &&
-    ["EQ01", "EQ02", "EQ08", "EQ09", "EQ12", "EQ13", "EQ18"].includes(rubric.id)
+    ["EQ01", "EQ02", "EQ18"].includes(rubric.id)
   ) {
     return {
       applicability: "required",
-      reason: "Evaluation-design queries require objective, metrics, ground truth, transfer, cases, and coverage.",
+      reason: "Evaluation-design queries require the objective, metrics, and coverage.",
+    };
+  }
+  if (
+    (profile.intent === "evaluator_selection" || profile.intent === "evaluator_reliability") &&
+    rubric.id === "EQ12" &&
+    /\brag\b/i.test(query)
+  ) {
+    return {
+      applicability: "required",
+      reason: "A reliability question about a RAG application requires transfer evidence.",
     };
   }
   if (profile.intent === "metric_selection" && rubric.id === "EQ02") {
     return {
       applicability: "required",
       reason: "Metric-selection queries require EQ02.",
+    };
+  }
+  if (
+    (profile.intent === "evaluator_reliability" || profile.intent === "evaluator_comparison") &&
+    rubric.id === "EQ02"
+  ) {
+    return {
+      applicability: "required",
+      reason: "Reliability and comparison questions require the evaluation metrics.",
     };
   }
   if (profile.intent === "failure_detection" && rubric.id === "EQ03") {
@@ -142,21 +162,33 @@ export async function selectApplicableRubrics(
   const byId = new Map(
     (llm?.criteria ?? []).map((row) => [row.id, row] as const),
   );
-  const selected = registry.map((rubric) => {
+  const selected: SelectedCriterion[] = registry.map((rubric) => {
     const llmRow = byId.get(rubric.id);
     const heuristic = heuristicApplicability(rubric, profile, query);
-    const applicability =
+    const llmApplicability =
+      llmRow?.applicability === "required" ||
+      llmRow?.applicability === "supporting" ||
+      llmRow?.applicability === "not_applicable"
+        ? llmRow.applicability
+        : null;
+    const applicability: CriterionApplicability =
       heuristic.applicability === "required"
         ? "required"
-        : llmRow?.applicability === "required" ||
-            llmRow?.applicability === "supporting" ||
-            llmRow?.applicability === "not_applicable"
-          ? llmRow.applicability
-          : heuristic.applicability;
+        : llmApplicability === "required"
+          ? heuristic.applicability
+          : llmApplicability ?? heuristic.applicability;
+    const llmReason = llmRow?.reason?.trim() ?? "";
+    const reasonAgrees =
+      llmReason.length > 0 &&
+      !(applicability === "required" && /\b(does not|not applicable|does not concern|does not ask)\b/i.test(llmReason)) &&
+      !(applicability !== "required" && /\b(requires|must)\b/i.test(llmReason) && !/\bdoes not\b/i.test(llmReason));
     return {
       id: rubric.id,
       applicability,
-      reason: llmRow?.reason || heuristic.reason,
+      reason:
+        applicability === heuristic.applicability || !reasonAgrees
+          ? heuristic.reason
+          : llmReason,
       question: rubric.question,
       evidence_requirements: rubric.evidence_requirements,
     };
@@ -186,6 +218,29 @@ export async function selectApplicableRubrics(
     latencyMs: Date.now() - t0,
   });
   return selected;
+}
+
+export function selectRubricsByRule(profile: QueryProfile, query: string): SelectedCriterion[] {
+  return loadRegistry().map((rubric) => {
+    const heuristic = heuristicApplicability(rubric, profile, query);
+    return {
+      id: rubric.id,
+      applicability: heuristic.applicability,
+      reason: heuristic.reason,
+      question: rubric.question,
+      evidence_requirements: rubric.evidence_requirements,
+    } satisfies SelectedCriterion;
+  });
+}
+
+export function rationaleContradictsStatus(applicability: CriterionApplicability, reason: string): boolean {
+  if (applicability === "required" && /\b(does not|not applicable|does not concern|does not ask)\b/i.test(reason)) {
+    return true;
+  }
+  if (applicability === "not_applicable" && /\b(required|must include)\b/i.test(reason)) {
+    return true;
+  }
+  return false;
 }
 
 export function freezeCriteria(selected: SelectedCriterion[]): SelectedCriterion[] {

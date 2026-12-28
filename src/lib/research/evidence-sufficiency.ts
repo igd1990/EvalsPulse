@@ -9,17 +9,33 @@ import type {
 import { completeJson } from "@/lib/research/llm";
 import type { QueryTracer } from "@/lib/research/tracer";
 import type { BudgetState } from "@/lib/research/budgets";
-import { inferNamedDomain } from "@/lib/research/query-analyzer";
+import { inferNamedDomains, primaryDomain } from "@/lib/research/query-analyzer";
 
 const DOMAIN_EVIDENCE: Record<string, RegExp> = {
   healthcare:
     /\b(health\s*care|healthcare|clinical (?:evaluation|setting|nlp|llm|trial)|medical (?:evaluation|llm|ai|nlp)|biomedical evaluation)\b/i,
   RAG: /\b(rag|retrieval[- ]augmented|retrieved context)\b/i,
+  aerospace: /\b(aerospace|aviation|aircraft|avionics)\b/i,
 };
 
+export function queryDomains(query: string, profile: QueryProfile): string[] {
+  const named = inferNamedDomains(`${query} ${profile.evaluation_objective} ${profile.target}`);
+  if (named.length) return named;
+  if (profile.domains?.length) return profile.domains;
+  if (profile.domain && profile.domain !== "unspecified" && profile.domain !== "general") {
+    return [profile.domain];
+  }
+  return [];
+}
+
 export function queryDomain(query: string, profile: QueryProfile): string {
-  return inferNamedDomain(`${query} ${profile.evaluation_objective} ${profile.target}`) ??
-    (profile.domain && profile.domain !== "unspecified" ? profile.domain : "general");
+  const domains = queryDomains(query, profile);
+  return domains.length ? primaryDomain(domains) : "general";
+}
+
+export function applicationDomains(domains: string[]): string[] {
+  const application = domains.filter((domain) => domain !== "RAG" && domain !== "general");
+  return application.length ? application : domains.filter((domain) => domain !== "general");
 }
 
 function domainPattern(domain: string): RegExp | null {
@@ -33,7 +49,13 @@ export function evidenceStudiesDomain(row: MatrixRow, domain: string): boolean {
   return row.evidence.some((item) => pattern.test(item.title) || pattern.test(item.excerpt));
 }
 
-function capDomainMismatch(row: MatrixRow, domain: string): MatrixRow {
+function evidenceStudiesDomains(row: MatrixRow, domains: string[]): boolean {
+  const required = applicationDomains(domains);
+  if (required.length === 0) return true;
+  return required.every((domain) => evidenceStudiesDomain(row, domain));
+}
+
+function capDomainMismatch(row: MatrixRow, domain: string, domains: string[] = domain && domain !== "general" ? [domain] : []): MatrixRow {
   if (row.applicability === "not_applicable" || row.status === "not_applicable") return row;
   if (!domain || domain === "general") {
     return {
@@ -43,7 +65,7 @@ function capDomainMismatch(row: MatrixRow, domain: string): MatrixRow {
       missingEvidence: row.status === "supported" ? null : row.missingEvidence,
     };
   }
-  if (evidenceStudiesDomain(row, domain)) {
+  if (evidenceStudiesDomains(row, domains.length ? domains : [domain])) {
     return {
       ...row,
       evidenceScope: "target-domain",
@@ -112,8 +134,9 @@ export async function applySufficiency(input: {
   budget?: BudgetState;
 }): Promise<EvidenceMatrix> {
   const t0 = Date.now();
+  const domains = queryDomains(input.query, input.profile);
   const domain = queryDomain(input.query, input.profile);
-  let rows = input.matrix.rows.map((row) => capDomainMismatch(row, domain));
+  let rows = input.matrix.rows.map((row) => capDomainMismatch(row, domain, domains));
 
   const required = rows.filter((row) => row.applicability === "required");
   const llm = await completeJson<LlmSufficiency>({
@@ -132,6 +155,7 @@ export async function applySufficiency(input: {
     user: JSON.stringify({
       query: input.query,
       domain,
+      domains,
       criteria: required.map((row) => ({
         id: row.criterionId,
         question: row.question,
@@ -161,12 +185,12 @@ export async function applySufficiency(input: {
     });
   }
 
-  rows = rows.map((row) => capDomainMismatch(row, domain));
+  rows = rows.map((row) => capDomainMismatch(row, domain, domains));
   const matrix = { rows };
   await input.tracer?.stage({
     stage: "evidence_sufficiency",
     moduleName: "evidenceSufficiency",
-    inputSummary: `${input.query} domain=${domain}`,
+    inputSummary: `${input.query} domain=${domains.join("+") || domain}`,
     decision: rows
       .filter((row) => row.applicability !== "not_applicable")
       .map((row) => `${row.criterionId}:${row.status}/${row.contextFit}`)

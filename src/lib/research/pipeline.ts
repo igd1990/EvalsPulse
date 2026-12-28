@@ -9,6 +9,16 @@ import {
 } from "@/lib/chat/session";
 import { getLlmConfig } from "@/lib/llm/openai";
 import { analyzeQuery } from "@/lib/research/query-analyzer";
+import {
+  clarificationQuestion,
+  isClarificationAnswer,
+  needsClarification,
+} from "@/lib/research/clarification";
+import {
+  evidenceImproved,
+  formatEvidenceGain,
+  measureEvidence,
+} from "@/lib/research/evidence-gain";
 import { freezeCriteria, selectApplicableRubrics } from "@/lib/research/rubric-selector";
 import { generateGapQueries, generateSearchQueries } from "@/lib/research/query-planner";
 import { generateTaskRubrics } from "@/lib/research/generated-rubrics";
@@ -27,7 +37,7 @@ import {
   retrievalOnlyAnswer,
   synthesizeAnswer,
 } from "@/lib/research/response-generator";
-import { finalizeAnswer, verifyResponse } from "@/lib/research/response-verifier";
+import { finalizeAnswer, qualifyAnswer, verifyResponse } from "@/lib/research/response-verifier";
 import { budgetExhausted, createBudgetState, getResearchBudgets } from "@/lib/research/budgets";
 import { QueryTracer } from "@/lib/research/tracer";
 import type { PipelineId } from "@/lib/research/types";
@@ -116,8 +126,15 @@ export async function answerResearchQuery(
     ? await ensureSession(options.sessionId)
     : options.sessionId || "ephemeral";
   const history = persist ? await loadHistory(sessionId) : [];
-  const followUp = isFollowUpQuestion(q);
-  const retrievalQuery = followUp ? rewriteFollowUp(q, history) : q;
+  const lastAssistant = [...history].reverse().find((turn) => turn.role === "assistant");
+  const answeringClarification = Boolean(lastAssistant && isClarificationAnswer(lastAssistant.content));
+  const followUp = answeringClarification || isFollowUpQuestion(q);
+  const lastUser = [...history].reverse().find((turn) => turn.role === "user");
+  const retrievalQuery = answeringClarification && lastUser
+    ? `${lastUser.content} ${q}`
+    : followUp
+      ? rewriteFollowUp(q, history)
+      : q;
   const retrievalMode = options.retrievalMode ?? "hybrid";
   const tracer = new QueryTracer(sessionId, persist);
   await tracer.start({
@@ -266,6 +283,7 @@ export async function answerResearchQuery(
         evaluator: "unspecified",
         evaluation_objective: "unspecified",
         domain: "general",
+        domains: [],
         task: "evaluation",
         requires_empirical_evidence: true,
       },
@@ -293,6 +311,35 @@ export async function answerResearchQuery(
   }
 
   const profile = await analyzeQuery(retrievalQuery, { tracer, budget });
+  const clarify = needsClarification(retrievalQuery, profile);
+  await tracer.stage({
+    stage: "clarification",
+    moduleName: "clarificationRouter",
+    inputSummary: retrievalQuery,
+    decision: clarify
+      ? "The question names a setting but not the system or evaluation objective."
+      : "The question is specific enough to search.",
+    output: { clarify, domains: profile.domains, target: profile.target, objective: profile.evaluation_objective },
+    latencyMs: 0,
+  });
+  if (clarify) {
+    return finish({
+      answer: clarificationQuestion(retrievalQuery, profile),
+      citations: [],
+      claims: [],
+      evidenceCount: 0,
+      mode: "needs_clarification",
+      model: null,
+      sessionId,
+      traceId: tracer.id,
+      retrievalQuery,
+      retrievalMode,
+      pipeline,
+      profile,
+      retrieveMs: Date.now() - tRetrieve,
+      generateMs: 0,
+    });
+  }
   const selected = flags.generatedRubrics
     ? await generateTaskRubrics(retrievalQuery, profile, { tracer, budget })
     : flags.allRubrics
@@ -325,6 +372,7 @@ export async function answerResearchQuery(
     searchQueries = [{ id: "q-original", kind: "original", text: retrievalQuery }];
   }
 
+  let priorGain = measureEvidence(matrix, hits);
   for (let round = 0; round < rounds; round++) {
     if (budgetExhausted(budget, budgets)) break;
     const remaining = budgets.maxSearchQueries - budget.queriesUsed;
@@ -345,7 +393,6 @@ export async function answerResearchQuery(
     }
     hits = [...byId.values()].sort((a, b) => b.score - a.score);
     const extracted = extractEvidence(hits, frozen, tracer);
-    const before = evidence.length;
     evidence = mergeAndDeduplicate(evidence, extracted);
     matrix = assessEvidence(frozen, evidence, tracer, profile.domain);
     matrix = await applySufficiency({
@@ -356,8 +403,19 @@ export async function answerResearchQuery(
       tracer,
       budget,
     });
+    const nextGain = measureEvidence(matrix, hits);
+    const improved = evidenceImproved(priorGain, nextGain);
+    await tracer.stage({
+      stage: "evidence_gain",
+      moduleName: "evidenceGain",
+      inputSummary: `local round ${round + 1}`,
+      decision: formatEvidenceGain(priorGain, nextGain),
+      output: { before: priorGain, after: nextGain, improved },
+      latencyMs: 0,
+    });
     const gaps = flags.gaps ? detectRequiredGaps(frozen, matrix, tracer) : [];
-    if (!flags.gaps || gaps.length === 0 || evidence.length === before) break;
+    if (!flags.gaps || gaps.length === 0 || (round > 0 && !improved)) break;
+    priorGain = nextGain;
     searchQueries = generateGapQueries(gaps, retrievalQuery, profile);
   }
 
@@ -454,7 +512,20 @@ export async function answerResearchQuery(
     });
   }
 
-  const answer = finalizeAnswer(generated.answer, matrix, verification);
+  const gateFailed = Boolean(generated.model) && verification.requiresRevision;
+  const answer = gateFailed
+    ? qualifyAnswer(generated.answer, matrix, verification, answerHits)
+    : finalizeAnswer(generated.answer, matrix, verification);
+  await tracer.stage({
+    stage: "verification_gate",
+    moduleName: "pipeline",
+    inputSummary: verification.requiresRevision ? "verification still requested changes" : "verification accepted",
+    decision: gateFailed
+      ? "Returned supported claims and unresolved gaps."
+      : "Returned the verified answer.",
+    output: { gateFailed, unsupportedClaims: verification.unsupportedClaims },
+    latencyMs: 0,
+  });
   await tracer.stage({
     stage: "citation_finalization",
     moduleName: "pipeline",
@@ -473,7 +544,7 @@ export async function answerResearchQuery(
     citations,
     claims: extractClaims(answer, citations),
     evidenceCount: hits.length,
-    mode: generated.model ? "grounded" : "retrieval_only",
+    mode: gateFailed ? "qualified" : generated.model ? "grounded" : "retrieval_only",
     model: generated.model,
     sessionId,
     traceId: tracer.id,

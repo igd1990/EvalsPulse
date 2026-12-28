@@ -1,0 +1,54 @@
+{
+  "name": "p0-pipeline-decisions",
+  "cases": [
+    {
+      "id": "g-eval",
+      "question": "What is G-Eval?",
+      "expectClarification": false,
+      "expectDomains": [],
+      "expectRequired": [],
+      "forbidRequired": []
+    },
+    {
+      "id": "aerospace-evals",
+      "question": "What should be the evals for aerospace?",
+      "expectClarification": true,
+      "expectDomains": ["aerospace"],
+      "expectRequired": [],
+      "forbidRequired": []
+    },
+    {
+      "id": "aerospace-rag-metrics",
+      "question": "What metrics should I use to evaluate an aerospace RAG application?",
+      "expectClarification": false,
+      "expectDomains": ["aerospace", "RAG"],
+      "expectRequired": ["EQ02"],
+      "forbidRequired": ["EQ08", "EQ12"]
+    },
+    {
+      "id": "g-eval-consistency",
+      "question": "How consistent is G-Eval across repeated judgments?",
+      "expectClarification": false,
+      "expectDomains": [],
+      "expectRequired": ["EQ08"],
+      "forbidRequired": []
+    },
+    {
+      "id": "transfer-healthcare-aerospace",
+      "question": "Can G-Eval results transfer across healthcare and aerospace?",
+      "expectClarification": false,
+      "expectDomains": ["healthcare", "aerospace"],
+      "expectRequired": ["EQ12"],
+      "forbidRequired": []
+    },
+    {
+      "id": "g-eval-evidence",
+      "question": "What evidence supports G-Eval as an evaluation method?",
+      "expectClarification": false,
+      "expectDomains": [],
+      "expectRequired": [],
+      "forbidRequired": [],
+      "expectTraceableAnswer": true
+    }
+  ]
+}

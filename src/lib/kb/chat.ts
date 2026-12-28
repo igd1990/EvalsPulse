@@ -37,7 +37,7 @@ export type ChatAnswer = {
   citations: ChatCitation[];
   claims: ChatClaim[];
   evidenceCount: number;
-  mode: "grounded" | "insufficient_evidence" | "retrieval_only";
+  mode: "grounded" | "insufficient_evidence" | "retrieval_only" | "needs_clarification" | "qualified";
   model: string | null;
   sessionId: string;
   traceId: string | null;

@@ -388,7 +388,7 @@ export function ChatApp({
 
       {error ? <p className="error-banner">{error}</p> : null}
 
-      {lastAssistant && lastAssistant.mode !== "insufficient_evidence" ? (
+      {lastAssistant && lastAssistant.mode !== "insufficient_evidence" && lastAssistant.mode !== "needs_clarification" ? (
         <div className="chat-feedback">
           <span>Was this answer useful?</span>
           <button type="button" className="btn-ghost" onClick={() => void sendFeedback(true)}>

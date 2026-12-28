@@ -1,6 +1,8 @@
 # EvalsPulse Research MVP
 
-Default `/chat` now runs the rubric-guided pipeline (configuration F):
+Default `/chat` now runs the rubric-guided pipeline (configuration F). Underspecified domain questions ask for the evaluation target before retrieval. A failed final verification returns supported claims and unresolved gaps.
+
+The pipeline stages are:
 
 1. Query understanding
 2. Dynamic rubric selection, then freeze

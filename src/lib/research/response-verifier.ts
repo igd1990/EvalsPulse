@@ -120,6 +120,39 @@ export async function verifyResponse(input: {
   return result;
 }
 
+export function qualifyAnswer(
+  answer: string,
+  matrix: EvidenceMatrix,
+  verification: VerificationResult,
+  hits: EvidenceHit[],
+): string {
+  const supported = answer
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => {
+      const cites = [...sentence.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]));
+      return cites.some((n) => n >= 1 && n <= hits.length);
+    });
+  const gaps = matrix.rows.filter(
+    (row) => row.applicability === "required" && row.status !== "supported" && row.status !== "not_applicable",
+  );
+  const lines = [
+    "Verification did not accept the draft, so this reply keeps only claims tied to retrieved passages.",
+    supported.length
+      ? supported.join(" ")
+      : "No sentence in the draft was tied to a retrieved passage.",
+  ];
+  if (gaps.length) {
+    lines.push(
+      `Unresolved required gaps: ${gaps.map((row) => `${row.criterionId} (${row.status})`).join(", ")}.`,
+    );
+  }
+  if (verification.unsupportedClaims.length) {
+    lines.push(`The verifier still flagged: ${verification.unsupportedClaims.join(" ")}`);
+  }
+  return lines.join("\n\n");
+}
+
 export function finalizeAnswer(
   answer: string,
   matrix: EvidenceMatrix,
