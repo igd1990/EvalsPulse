@@ -75,8 +75,34 @@ async function main() {
       selected.filter((row) => row.applicability === "required").map((row) => row.id),
     );
     for (const id of testCase.expectRequired) {
-      assert(required.has(id), `selector ${testCase.id}: expected ${id} required`);
+      assert(
+        required.has(id),
+        `selector ${testCase.id}: expected ${id} required; intent=${profile.intent}; required=${[...required].join(",") || "none"}`,
+      );
     }
+  }
+
+  const hallucination = "Is GPT-4 a reliable evaluator for detecting hallucinations in a RAG application?";
+  const reliabilityProfile = {
+    intent: "evaluator_reliability",
+    target: "RAG_response",
+    evaluator: "GPT-4",
+    evaluation_objective: "reliability",
+    domain: "RAG",
+    domains: ["RAG"],
+    task: "evaluation",
+    requires_empirical_evidence: true,
+  };
+  const hallucinationRequired = new Set(
+    selectRubricsByRule(reliabilityProfile, hallucination)
+      .filter((row) => row.applicability === "required")
+      .map((row) => row.id),
+  );
+  for (const id of ["EQ02", "EQ03", "EQ07", "EQ09", "EQ12"]) {
+    assert(
+      hallucinationRequired.has(id),
+      `hallucination-judge with evaluator_reliability should still require ${id}`,
+    );
   }
 
   const invented = await analyzeQuery("What should be the evals for aerospace?");

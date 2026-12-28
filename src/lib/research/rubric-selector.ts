@@ -19,13 +19,13 @@ function heuristicApplicability(
   const pairwise = /\b(pair|versus|vs\.?|compare|order|position|swap)\b/.test(q);
 
   const requiredByKeyword: Record<string, RegExp> = {
-    EQ02: /\b(metric|precision|recall|agreement|kappa|accuracy)\b/,
-    EQ03: /\b(hallucination|failure detection|false positive|false negative|precision|recall)\b/,
-    EQ04: /\b(human (label|judgment|agreement)|agree with human)\b/,
-    EQ05: /\b(order|position|swap|pairwise)\b/,
+    EQ02: /\b(metrics?|precision|recall|agreement|kappa|accuracy)\b/,
+    EQ03: /\b(hallucinations?|failure detection|false positives?|false negatives?|precision|recall)\b/,
+    EQ04: /\b(human (labels?|judgments?|agreement)|agree with human)\b/,
+    EQ05: /\b(order|position|swap(?:ping)?|pairwise)\b/,
     EQ06: /\b(superficial|tone|length|verbosity|engaging)\b/,
-    EQ07: /\b(fail|failure|blind spot|reliable|bias)\b/,
-    EQ09: /\b(ground truth|label|annotat|hallucination)\b/,
+    EQ07: /\b(fail|failures?|blind spots?|reliable|reliability|bias)\b/,
+    EQ09: /\b(ground truth|labels?|annotat|hallucinations?)\b/,
     EQ11: /\b(adversarial|attack|robust)\b/,
     EQ08: /\b(consistent|consistency|self-agreement|repeated judgments?|repeatability)\b/,
     EQ12: /\b(transfer|transferability|across (?:domains|models|tasks|healthcare|aerospace)|out[- ]of[- ]domain)\b/,
@@ -195,16 +195,7 @@ export async function selectApplicableRubrics(
   });
 
   // Failure-detection queries must keep EQ03; missing it is a selector failure.
-  if (
-    (profile.intent === "failure_detection" || /hallucination|false negative|precision/i.test(query)) &&
-    selected.find((row) => row.id === "EQ03")?.applicability === "not_applicable"
-  ) {
-    const eq03 = selected.find((row) => row.id === "EQ03");
-    if (eq03) {
-      eq03.applicability = "required";
-      eq03.reason = "Failure-detection queries require EQ03.";
-    }
-  }
+  requireFailureDetection(selected, profile, query);
 
   await options?.tracer?.stage({
     stage: "rubric_selection",
@@ -220,8 +211,22 @@ export async function selectApplicableRubrics(
   return selected;
 }
 
+function requireFailureDetection(selected: SelectedCriterion[], profile: QueryProfile, query: string) {
+  if (
+    !(profile.intent === "failure_detection" || /hallucinations?|false negatives?|precision/i.test(query)) ||
+    selected.find((row) => row.id === "EQ03")?.applicability !== "not_applicable"
+  ) {
+    return;
+  }
+  const eq03 = selected.find((row) => row.id === "EQ03");
+  if (eq03) {
+    eq03.applicability = "required";
+    eq03.reason = "Failure-detection queries require EQ03.";
+  }
+}
+
 export function selectRubricsByRule(profile: QueryProfile, query: string): SelectedCriterion[] {
-  return loadRegistry().map((rubric) => {
+  const selected = loadRegistry().map((rubric) => {
     const heuristic = heuristicApplicability(rubric, profile, query);
     return {
       id: rubric.id,
@@ -231,6 +236,8 @@ export function selectRubricsByRule(profile: QueryProfile, query: string): Selec
       evidence_requirements: rubric.evidence_requirements,
     } satisfies SelectedCriterion;
   });
+  requireFailureDetection(selected, profile, query);
+  return selected;
 }
 
 export function rationaleContradictsStatus(applicability: CriterionApplicability, reason: string): boolean {

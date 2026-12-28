@@ -17,14 +17,14 @@ const INTENTS = [
 function heuristicProfile(query: string): QueryProfile {
   const q = query.toLowerCase();
   let intent = "evaluation_design";
-  if (/\b(precision|recall|metric|kappa|agreement|error bars?)\b/.test(q)) {
+  if (/\b(precision|recall|metrics?|kappa|agreement|error bars?)\b/.test(q)) {
     intent = "metric_selection";
   }
   if (/\b(reliable|reliability|bias|position|order|trust|calibrat|consistent|consistency|repeat(?:ed|ability)?)\b/.test(q)) {
     intent = "evaluator_reliability";
   }
   if (/\b(compare|versus|vs\.?|comparable)\b/.test(q)) intent = "evaluator_comparison";
-  if (/\b(hallucination|failure detection|false positive|false negative)\b/.test(q)) {
+  if (/\b(hallucinations?|failure detection|false positives?|false negatives?)\b/.test(q)) {
     intent = "failure_detection";
   }
   if (/\b(why did|failure analysis|root cause|fail on)\b/.test(q)) intent = "failure_analysis";
