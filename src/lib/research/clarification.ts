@@ -2,16 +2,21 @@ import type { QueryProfile } from "@/lib/research/types";
 
 const APPLICATION_HINT =
   /\b(application|system|software|model|judge|evaluator|metric|metrics|rag|chatbot|assistant|copilot|agent|framework|benchmark)\b/i;
+const NAMED_EVALUATOR =
+  /\b(GPT-4o?|GPT-3\.5|Claude|Llama|Gemini|G-Eval|LLM[- ]as[- ]a[- ]judge)\b/i;
+const STATED_OBJECTIVE =
+  /\b(accuracy|safety|reliability|metric|metrics|consistent|consistency|transfer|hallucinations?|agreement|repeated judgments?)\b/i;
 
 export function needsClarification(query: string, profile: QueryProfile): boolean {
   const domains = profile.domains?.length ? profile.domains : profile.domain && profile.domain !== "general" ? [profile.domain] : [];
   const applicationDomains = domains.filter((domain) => domain !== "RAG");
   if (applicationDomains.length === 0) return false;
-  if (profile.evaluator && profile.evaluator !== "unspecified") return false;
-  if (profile.evaluation_objective && profile.evaluation_objective !== "unspecified") return false;
+  // Decide from the question text. A model may invent an objective or evaluator
+  // that the researcher never named.
+  if (NAMED_EVALUATOR.test(query)) return false;
   if (APPLICATION_HINT.test(query)) return false;
-  if (/\b(metric|metrics|consistent|consistency|transfer|repeated judgments?)\b/i.test(query)) return false;
-  return profile.intent === "evaluation_design" || /\b(evals?|evaluations?)\b/i.test(query);
+  if (STATED_OBJECTIVE.test(query)) return false;
+  return /\b(evals?|evaluations?|evaluate|evaluating)\b/i.test(query);
 }
 
 export function clarificationQuestion(query: string, profile: QueryProfile): string {

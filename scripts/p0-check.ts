@@ -35,7 +35,13 @@ async function main() {
     const clarify = needsClarification(testCase.question, profile);
     assert(
       clarify === testCase.expectClarification,
-      `${testCase.id}: clarification ${clarify}, expected ${testCase.expectClarification}`,
+      `${testCase.id}: clarification ${clarify}, expected ${testCase.expectClarification}; profile=${JSON.stringify({
+        intent: profile.intent,
+        domain: profile.domain,
+        domains: profile.domains,
+        evaluator: profile.evaluator,
+        objective: profile.evaluation_objective,
+      })}`,
     );
     for (const domain of testCase.expectDomains) {
       assert(profile.domains.includes(domain), `${testCase.id}: missing domain ${domain}`);
@@ -72,6 +78,14 @@ async function main() {
       assert(required.has(id), `selector ${testCase.id}: expected ${id} required`);
     }
   }
+
+  const invented = await analyzeQuery("What should be the evals for aerospace?");
+  invented.evaluation_objective = "choose aerospace evaluation criteria";
+  invented.evaluator = "unspecified";
+  assert(
+    needsClarification("What should be the evals for aerospace?", invented),
+    "aerospace clarification should ignore an objective the question never stated",
+  );
 
   const before = measureEvidence(
     {
