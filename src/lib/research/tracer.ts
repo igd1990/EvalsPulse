@@ -98,6 +98,7 @@ export class QueryTracer {
       decision: input.decision,
       latencyMs: input.latencyMs,
       status: input.status ?? "ok",
+      output: input.output,
     });
     if (!this.persist || !this.traceId) return;
     this.ordinal += 1;

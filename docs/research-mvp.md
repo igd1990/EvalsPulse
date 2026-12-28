@@ -21,7 +21,7 @@ Paper-to-criterion maps start as `unreviewed`.
 
 ## Tracing
 
-Every chat turn writes a `ChatTrace` plus ordered `ChatTraceStage` and `ChatTraceCall` rows. The chat page does not show the trace. Each finished turn is also appended to `logs/chat-traces.log` as a readable step-by-step record.
+Every chat turn writes a `ChatTrace` plus ordered `ChatTraceStage` and `ChatTraceCall` rows. The chat page does not show the trace. Each finished turn is also appended to `logs/chat-traces.log` as a readable step-by-step record. Rubric and evidence steps include the criterion question and the reason for required, supported, partial, missing, conflicting, or not applicable.
 
 `GET /api/chat/traces?sessionId=…` lists traces. `GET /api/chat/traces?traceId=…` returns one full trace.
 

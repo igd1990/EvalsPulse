@@ -75,6 +75,7 @@ type LlmSufficiency = {
     contextFit?: string;
     evidenceScope?: string;
     missingEvidence?: string | null;
+    reason?: string | null;
   }>;
 };
 
@@ -125,7 +126,8 @@ export async function applySufficiency(input: {
       "partial means the excerpts are relevant but do not establish the criterion for this query.",
       "missing means the excerpts do not address the criterion.",
       "A general evaluation paper does not establish a domain-specific protocol.",
-      "Return JSON {criteria:[{id, status, contextFit, evidenceScope, missingEvidence}]}.",
+      "Return JSON {criteria:[{id, status, contextFit, evidenceScope, missingEvidence, reason}]}.",
+      "reason is one sentence saying why the excerpts do or do not establish the criterion for this query.",
     ].join(" "),
     user: JSON.stringify({
       query: input.query,
@@ -154,6 +156,7 @@ export async function applySufficiency(input: {
         evidenceScope: asScope(judged.evidenceScope, row.evidenceScope),
         missingEvidence:
           judged.missingEvidence === undefined ? row.missingEvidence : judged.missingEvidence,
+        notes: judged.reason?.trim() ? judged.reason.trim() : row.notes,
       };
     });
   }
