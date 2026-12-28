@@ -21,7 +21,7 @@ Paper-to-criterion maps start as `unreviewed`.
 
 ## Tracing
 
-Every chat turn writes a `ChatTrace` plus ordered `ChatTraceStage` and `ChatTraceCall` rows: the user query, backend calls, stage decisions, and the final answer.
+Every chat turn writes a `ChatTrace` plus ordered `ChatTraceStage` and `ChatTraceCall` rows. The chat page does not show the trace. Each finished turn is also appended to `logs/chat-traces.log` as a readable step-by-step record.
 
 `GET /api/chat/traces?sessionId=…` lists traces. `GET /api/chat/traces?traceId=…` returns one full trace.
 

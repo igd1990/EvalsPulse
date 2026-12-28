@@ -40,6 +40,9 @@ prisma/*.db-journal
 *.db
 *.db-journal
 
+# readable chat traces
+/logs/
+
 # bench run artifacts
 evals/last-retrieve.json
 evals/last-ablate.json

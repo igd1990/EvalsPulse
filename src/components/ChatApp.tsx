@@ -28,14 +28,6 @@ type MatrixRow = {
   notes: string;
 };
 
-type TraceView = {
-  id: string;
-  question: string;
-  answer: string | null;
-  stages?: Array<{ ordinal?: number; stage: string; decision: string; latencyMs: number }>;
-  calls?: Array<{ stage: string; kind: string; model?: string | null; latencyMs: number; status: string }>;
-};
-
 type ChatTurnView = {
   role: "user" | "assistant";
   content: string;
@@ -78,7 +70,6 @@ export function ChatApp({
   const [betaCode, setBetaCode] = useState("");
   const [unlocked, setUnlocked] = useState(!betaRequired);
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
-  const [trace, setTrace] = useState<TraceView | null>(null);
   const [missedConsideration, setMissedConsideration] = useState("");
   const [irrelevantMetric, setIrrelevantMetric] = useState("");
   const [evidenceSupport, setEvidenceSupport] = useState("");
@@ -95,12 +86,6 @@ export function ChatApp({
     [turns],
   );
 
-  async function loadTrace(traceId: string) {
-    const res = await fetch(`/api/chat/traces?traceId=${encodeURIComponent(traceId)}`);
-    const data = await res.json();
-    if (res.ok && data.ok) setTrace(data.trace);
-  }
-
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const q = question.trim();
@@ -108,7 +93,6 @@ export function ChatApp({
     setPending(true);
     setError(null);
     setFeedbackNote(null);
-    setTrace(null);
     setTurns((prev) => [...prev, { role: "user", content: q }]);
     setQuestion("");
     try {
@@ -161,7 +145,6 @@ export function ChatApp({
           gaps: data.gaps ?? [],
         },
       ]);
-      if (data.traceId) await loadTrace(data.traceId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -198,7 +181,6 @@ export function ChatApp({
   function resetThread() {
     setTurns([]);
     setSessionId(null);
-    setTrace(null);
     window.localStorage.removeItem(SESSION_KEY);
     setFeedbackNote(null);
   }
@@ -405,30 +387,6 @@ export function ChatApp({
       </form>
 
       {error ? <p className="error-banner">{error}</p> : null}
-
-      {trace ? (
-        <section className="chat-research">
-          <h2 className="chat-citations-title">Query trace</h2>
-          <p className="chat-meta">Trace {trace.id}</p>
-          <p className="chat-answer">{trace.question}</p>
-          <ol>
-            {(trace.stages ?? []).map((stage, i) => (
-              <li key={`${stage.stage}-${i}`}>
-                {stage.stage}: {stage.decision} ({stage.latencyMs} ms)
-              </li>
-            ))}
-          </ol>
-          <p className="chat-meta">
-            Backend calls: {(trace.calls ?? []).length}
-            {(trace.calls ?? []).slice(0, 8).map((call, i) => (
-              <span key={`${call.kind}-${i}`}>
-                {" "}
-                · {call.kind}/{call.stage} {call.latencyMs}ms
-              </span>
-            ))}
-          </p>
-        </section>
-      ) : null}
 
       {lastAssistant && lastAssistant.mode !== "insufficient_evidence" ? (
         <div className="chat-feedback">
