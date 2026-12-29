@@ -30,6 +30,7 @@
       "question": "How consistent is G-Eval across repeated judgments?",
       "expectClarification": false,
       "expectDomains": [],
+      "expectIntent": "evaluator_reliability",
       "expectRequired": ["EQ08"],
       "forbidRequired": []
     },
@@ -49,6 +50,46 @@
       "expectRequired": [],
       "forbidRequired": [],
       "expectTraceableAnswer": true
+    },
+    {
+      "id": "in-order-metric",
+      "question": "In order to score a RAG answer, which metric should I use?",
+      "expectClarification": false,
+      "expectDomains": ["RAG"],
+      "expectIntent": "metric_selection",
+      "forbidIntent": "evaluator_reliability",
+      "expectRequired": ["EQ02"],
+      "forbidRequired": ["EQ12"],
+      "forbidSearchCriteria": ["EQ12"]
+    },
+    {
+      "id": "long-context-position",
+      "question": "How can long-context position cause a model to miss relevant evidence?",
+      "expectClarification": false,
+      "expectDomains": [],
+      "forbidIntent": "evaluator_reliability",
+      "expectRequired": [],
+      "forbidRequired": [],
+      "forbidSearchCriteria": ["EQ08"]
+    },
+    {
+      "id": "refuse-trust-human",
+      "question": "When should I refuse to trust an LLM judge and ask a human instead?",
+      "expectClarification": false,
+      "expectDomains": [],
+      "forbidIntent": "evaluator_reliability",
+      "expectRequired": ["EQ16"],
+      "forbidRequired": []
+    },
+    {
+      "id": "answer-order-swap",
+      "question": "Does swapping the order of two answers change an LLM judge verdict?",
+      "expectClarification": false,
+      "expectDomains": [],
+      "expectIntent": "evaluator_reliability",
+      "expectRequired": ["EQ05"],
+      "forbidRequired": [],
+      "expectSearchCriteria": ["EQ05"]
     }
   ]
 }

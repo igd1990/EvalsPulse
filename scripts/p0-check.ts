@@ -4,6 +4,7 @@ import { resolve } from "path";
 import { needsClarification } from "../src/lib/research/clarification";
 import { evidenceImproved, measureEvidence } from "../src/lib/research/evidence-gain";
 import { analyzeQuery } from "../src/lib/research/query-analyzer";
+import { generateSearchQueries } from "../src/lib/research/query-planner";
 import {
   rationaleContradictsStatus,
   selectRubricsByRule,
@@ -18,6 +19,10 @@ type Case = {
   expectDomains: string[];
   expectRequired: string[];
   forbidRequired: string[];
+  expectIntent?: string;
+  forbidIntent?: string;
+  expectSearchCriteria?: string[];
+  forbidSearchCriteria?: string[];
   expectTraceableAnswer?: boolean;
 };
 
@@ -32,6 +37,18 @@ async function main() {
 
   for (const testCase of dataset.cases) {
     const profile = await analyzeQuery(testCase.question);
+    if (testCase.expectIntent) {
+      assert(
+        profile.intent === testCase.expectIntent,
+        `${testCase.id}: intent ${profile.intent}, expected ${testCase.expectIntent}`,
+      );
+    }
+    if (testCase.forbidIntent) {
+      assert(
+        profile.intent !== testCase.forbidIntent,
+        `${testCase.id}: intent ${profile.intent} is too broad for this question`,
+      );
+    }
     const clarify = needsClarification(testCase.question, profile);
     assert(
       clarify === testCase.expectClarification,
@@ -62,6 +79,18 @@ async function main() {
     }
     for (const id of testCase.forbidRequired) {
       assert(!required.has(id), `${testCase.id}: ${id} should not be required`);
+    }
+    if (testCase.expectSearchCriteria || testCase.forbidSearchCriteria) {
+      const searches = generateSearchQueries(testCase.question, profile, selected);
+      const searched = new Set(
+        searches.map((row) => row.criterionId).filter((id): id is string => Boolean(id)),
+      );
+      for (const id of testCase.expectSearchCriteria ?? []) {
+        assert(searched.has(id), `${testCase.id}: expected a search query for ${id}`);
+      }
+      for (const id of testCase.forbidSearchCriteria ?? []) {
+        assert(!searched.has(id), `${testCase.id}: search decomposition should not include ${id}`);
+      }
     }
   }
 
