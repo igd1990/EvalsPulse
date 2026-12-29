@@ -60,6 +60,11 @@ code {
   width: min(1120px, calc(100% - 2rem));
 }
 
+.chat-shell .headline,
+.chat-shell .lede {
+  max-width: none;
+}
+
 .hero {
   padding: 1.25rem 0 2rem;
   animation: rise 0.7s ease-out both;
@@ -658,9 +663,9 @@ code {
 .chat-summary {
   margin: 0 0 1rem;
   padding: 0.85rem 1rem;
-  border-radius: 0.65rem;
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--signal) 8%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--signal) 22%, transparent);
 }
 
 .chat-summary-label {
