@@ -166,6 +166,11 @@ export async function applySufficiency(input: {
         })),
       })),
     }),
+    context: {
+      evidenceIds: required.flatMap((row) => row.evidence.slice(0, 3).map((item) => item.chunkId)),
+      excerptChars: required.flatMap((row) => row.evidence.slice(0, 3).map((item) => Math.min(item.excerpt.length, 400))),
+      truncated: required.some((row) => row.evidence.length > 3 || row.evidence.some((item) => item.excerpt.length > 400)),
+    },
   });
 
   if (llm?.criteria?.length) {

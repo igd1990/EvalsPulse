@@ -1,4 +1,5 @@
 import type { EvidenceHit } from "@/lib/kb/retrieve";
+import { claimOverlaps, splitAnswerSentences } from "@/lib/research/claim-lifecycle";
 import type { EvidenceMatrix, SelectedCriterion, VerificationResult } from "@/lib/research/types";
 import { completeJson } from "@/lib/research/llm";
 import type { QueryTracer } from "@/lib/research/tracer";
@@ -85,6 +86,11 @@ export async function verifyResponse(input: {
         excerpt: hit.text.slice(0, 280),
       })),
     }),
+    context: {
+      evidenceIds: input.hits.map((hit) => hit.chunkId),
+      excerptChars: input.hits.map((hit) => Math.min(hit.text.length, 280)),
+      truncated: input.hits.some((hit) => hit.text.length > 280),
+    },
   });
   const result: VerificationResult = {
     evidenceSufficient: llm?.evidenceSufficient ?? fallback.evidenceSufficient,
@@ -126,13 +132,11 @@ export function qualifyAnswer(
   verification: VerificationResult,
   hits: EvidenceHit[],
 ): string {
-  const supported = answer
-    .split(/(?<=[.!?])\s+/)
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => {
-      const cites = [...sentence.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]));
-      return cites.some((n) => n >= 1 && n <= hits.length);
-    });
+  const supported = splitAnswerSentences(answer).filter((sentence) => {
+    const cites = [...sentence.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]));
+    if (!cites.some((n) => n >= 1 && n <= hits.length)) return false;
+    return !verification.unsupportedClaims.some((claim) => claimOverlaps(sentence, claim));
+  });
   const gaps = matrix.rows.filter(
     (row) => row.applicability === "required" && row.status !== "supported" && row.status !== "not_applicable",
   );
@@ -148,7 +152,7 @@ export function qualifyAnswer(
     );
   }
   if (verification.unsupportedClaims.length) {
-    lines.push(`The verifier still flagged: ${verification.unsupportedClaims.join(" ")}`);
+    lines.push("The verifier rejected one or more claims, and those claims were removed from this reply.");
   }
   return lines.join("\n\n");
 }

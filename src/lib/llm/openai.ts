@@ -58,3 +58,19 @@ export async function createChatCompletion(
     return await client.chat.completions.create(retry);
   }
 }
+
+export async function createChatCompletionProfiled(
+  client: OpenAI,
+  body: OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
+): Promise<{ completion: OpenAI.Chat.ChatCompletion; retryCount: number }> {
+  try {
+    return { completion: await client.chat.completions.create(body), retryCount: 0 };
+  } catch (err) {
+    if (body.temperature === undefined || !isUnsupportedTemperatureError(err)) {
+      throw err;
+    }
+    const retry = { ...body };
+    delete retry.temperature;
+    return { completion: await client.chat.completions.create(retry), retryCount: 1 };
+  }
+}

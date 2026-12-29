@@ -23,7 +23,7 @@ function heuristicApplicability(
     EQ03: /\b(hallucinations?|failure detection|false positives?|false negatives?|precision|recall)\b/,
     EQ04: /\b(human (labels?|judgments?|agreement)|agree with human)\b/,
     EQ05: /\b(order|position|swap(?:ping)?|pairwise)\b/,
-    EQ06: /\b(superficial|tone|length|verbosity|engaging)\b/,
+    EQ06: /\b(superficial|tone|length|verbosity|engaging|formatting|wording|phrasing|prompt templates?)\b/,
     EQ07: /\b(fail|failures?|blind spots?|reliable|reliability|bias)\b/,
     EQ09: /\b(ground truth|labels?|annotat|hallucinations?)\b/,
     EQ11: /\b(adversarial|attack|robust)\b/,
@@ -178,17 +178,11 @@ export async function selectApplicableRubrics(
           ? heuristic.applicability
           : llmApplicability ?? heuristic.applicability;
     const llmReason = llmRow?.reason?.trim() ?? "";
-    const reasonAgrees =
-      llmReason.length > 0 &&
-      !(applicability === "required" && /\b(does not|not applicable|does not concern|does not ask)\b/i.test(llmReason)) &&
-      !(applicability !== "required" && /\b(requires|must)\b/i.test(llmReason) && !/\bdoes not\b/i.test(llmReason));
+    const reason = alignedReason(applicability, heuristic, llmReason);
     return {
       id: rubric.id,
       applicability,
-      reason:
-        applicability === heuristic.applicability || !reasonAgrees
-          ? heuristic.reason
-          : llmReason,
+      reason,
       question: rubric.question,
       evidence_requirements: rubric.evidence_requirements,
     };
@@ -196,6 +190,26 @@ export async function selectApplicableRubrics(
 
   // Failure-detection queries must keep EQ03; missing it is a selector failure.
   requireFailureDetection(selected, profile, query);
+  requireHypothesisCriterion(selected, query);
+
+  const provenance = registry.map((rubric) => {
+    const llmRow = byId.get(rubric.id);
+    const heuristic = heuristicApplicability(rubric, profile, query);
+    const final = selected.find((row) => row.id === rubric.id);
+    const overridden = Boolean(final && final.applicability !== heuristic.applicability);
+    return {
+      id: rubric.id,
+      modelStatus: llmRow?.applicability ?? null,
+      modelRationale: llmRow?.reason?.trim() || null,
+      heuristicRule: heuristic.reason,
+      heuristicStatus: heuristic.applicability,
+      previousStatus: heuristic.applicability,
+      overriddenStatus: overridden ? final?.applicability ?? null : null,
+      overrideRationale: overridden ? final?.reason ?? null : null,
+      finalApplicability: final?.applicability ?? heuristic.applicability,
+      expectedEvidenceType: rubric.evidence_requirements,
+    };
+  });
 
   await options?.tracer?.stage({
     stage: "rubric_selection",
@@ -205,10 +219,32 @@ export async function selectApplicableRubrics(
       .filter((row) => row.applicability !== "not_applicable")
       .map((row) => `${row.id}:${row.applicability}`)
       .join(", "),
-    output: selected,
+    output: { criteria: selected, provenance },
     latencyMs: Date.now() - t0,
   });
   return selected;
+}
+
+function alignedReason(
+  applicability: CriterionApplicability,
+  heuristic: { applicability: CriterionApplicability; reason: string },
+  llmReason: string,
+): string {
+  if (!rationaleContradictsStatus(applicability, heuristic.reason) && heuristic.applicability === applicability) {
+    return heuristic.reason;
+  }
+  if (llmReason && !rationaleContradictsStatus(applicability, llmReason)) return llmReason;
+  if (applicability === "required") return "Required for this query.";
+  if (applicability === "supporting") return "Supporting evidence for this query.";
+  return "Not applicable to this query.";
+}
+
+function requireHypothesisCriterion(selected: SelectedCriterion[], query: string) {
+  if (!/\b(formatting|wording|phrasing|prompt templates?|superficial)\b/i.test(query)) return;
+  const eq06 = selected.find((row) => row.id === "EQ06");
+  if (!eq06 || eq06.applicability === "required") return;
+  eq06.applicability = "required";
+  eq06.reason = "The query asks whether prompt formatting or another superficial cue changes the evaluation.";
 }
 
 function requireFailureDetection(selected: SelectedCriterion[], profile: QueryProfile, query: string) {
@@ -237,11 +273,18 @@ export function selectRubricsByRule(profile: QueryProfile, query: string): Selec
     } satisfies SelectedCriterion;
   });
   requireFailureDetection(selected, profile, query);
+  requireHypothesisCriterion(selected, query);
   return selected;
 }
 
 export function rationaleContradictsStatus(applicability: CriterionApplicability, reason: string): boolean {
   if (applicability === "required" && /\b(does not|not applicable|does not concern|does not ask)\b/i.test(reason)) {
+    return true;
+  }
+  if (
+    applicability === "supporting" &&
+    /\b(does not activate|not applicable|does not concern|does not ask)\b/i.test(reason)
+  ) {
     return true;
   }
   if (applicability === "not_applicable" && /\b(required|must include)\b/i.test(reason)) {

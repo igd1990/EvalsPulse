@@ -27,8 +27,12 @@ export function generateSearchQueries(
   options?: { criterionSpecific?: boolean; tracer?: QueryTracer },
 ): SearchQuery[] {
   const t0 = Date.now();
+  const objective =
+    profile.evaluation_objective !== "unspecified"
+      ? profile.evaluation_objective
+      : query;
   const queries: SearchQuery[] = [
-    { id: "q-original", kind: "original", text: query },
+    { id: "q-original", kind: "original", text: query, objective },
   ];
   if (options?.criterionSpecific !== false) {
     for (const criterion of selected) {
@@ -48,6 +52,7 @@ export function generateSearchQueries(
         kind: "criterion",
         criterionId: criterion.id,
         text,
+        objective: criterion.question,
       });
     }
   }
@@ -71,6 +76,7 @@ export function generateGapQueries(
     id: `gap-${gap.id}`,
     kind: "gap" as const,
     criterionId: gap.id,
+    objective: gap.question,
     text: [
       gap.question,
       gap.evidence_requirements.join(" "),

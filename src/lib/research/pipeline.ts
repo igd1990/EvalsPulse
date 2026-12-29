@@ -3,9 +3,8 @@ import { isEvalDomainQuestion } from "@/lib/kb/domain";
 import {
   appendTurns,
   ensureSession,
-  isFollowUpQuestion,
   loadHistory,
-  rewriteFollowUp,
+  resolveFollowUp,
 } from "@/lib/chat/session";
 import { getLlmConfig } from "@/lib/llm/openai";
 import { analyzeQuery } from "@/lib/research/query-analyzer";
@@ -15,6 +14,7 @@ import {
   needsClarification,
 } from "@/lib/research/clarification";
 import {
+  diffEvidenceIds,
   evidenceImproved,
   formatEvidenceGain,
   measureEvidence,
@@ -38,6 +38,14 @@ import {
   synthesizeAnswer,
 } from "@/lib/research/response-generator";
 import { finalizeAnswer, qualifyAnswer, verifyResponse } from "@/lib/research/response-verifier";
+import {
+  applyVerification,
+  escapedClaims,
+  extractClaimRecords,
+  finalizeClaims,
+  markRevision,
+  stripRejectedClaims,
+} from "@/lib/research/claim-lifecycle";
 import { budgetExhausted, createBudgetState, getResearchBudgets } from "@/lib/research/budgets";
 import { QueryTracer } from "@/lib/research/tracer";
 import type { PipelineId } from "@/lib/research/types";
@@ -128,13 +136,9 @@ export async function answerResearchQuery(
   const history = persist ? await loadHistory(sessionId) : [];
   const lastAssistant = [...history].reverse().find((turn) => turn.role === "assistant");
   const answeringClarification = Boolean(lastAssistant && isClarificationAnswer(lastAssistant.content));
-  const followUp = answeringClarification || isFollowUpQuestion(q);
-  const lastUser = [...history].reverse().find((turn) => turn.role === "user");
-  const retrievalQuery = answeringClarification && lastUser
-    ? `${lastUser.content} ${q}`
-    : followUp
-      ? rewriteFollowUp(q, history)
-      : q;
+  const resolution = resolveFollowUp(q, history, { answeringClarification });
+  const followUp = resolution.contextDependency;
+  const retrievalQuery = resolution.rewrittenQuery;
   const retrievalMode = options.retrievalMode ?? "hybrid";
   const tracer = new QueryTracer(sessionId, persist);
   await tracer.start({
@@ -188,11 +192,13 @@ export async function answerResearchQuery(
     });
 
   await tracer.stage({
-    stage: "follow_up_rewrite",
+    stage: "follow_up_resolution",
     moduleName: "session",
     inputSummary: q,
-    decision: followUp ? `rewrote to: ${retrievalQuery}` : "used original query",
-    output: { followUp, retrievalQuery },
+    decision: followUp
+      ? `${resolution.kind}: rewrote to ${retrievalQuery}`
+      : `${resolution.kind}: used original query`,
+    output: resolution,
     latencyMs: 0,
   });
 
@@ -372,13 +378,15 @@ export async function answerResearchQuery(
     searchQueries = [{ id: "q-original", kind: "original", text: retrievalQuery }];
   }
 
-  let priorGain = measureEvidence(matrix, hits);
+  let priorGain = measureEvidence(matrix, hits, retrievalQuery);
   for (let round = 0; round < rounds; round++) {
     if (budgetExhausted(budget, budgets)) break;
     const remaining = budgets.maxSearchQueries - budget.queriesUsed;
     const reserve = flags.gaps && round === 0 ? Math.min(4, Math.max(0, remaining - 1)) : 0;
     searchQueries = takeBudgetedQueries(searchQueries, frozen, remaining - reserve);
     if (searchQueries.length === 0) break;
+    const beforeIds = hits.map((hit) => hit.chunkId);
+    const beforeStatus = matrix.rows.map((row) => `${row.criterionId}:${row.status}`);
     const found = await hybridSearch(searchQueries, {
       retrievalMode,
       filters: options.filters,
@@ -403,14 +411,24 @@ export async function answerResearchQuery(
       tracer,
       budget,
     });
-    const nextGain = measureEvidence(matrix, hits);
+    const nextGain = measureEvidence(matrix, hits, retrievalQuery);
     const improved = evidenceImproved(priorGain, nextGain);
     await tracer.stage({
-      stage: "evidence_gain",
+      stage: "evidence_diff",
       moduleName: "evidenceGain",
       inputSummary: `local round ${round + 1}`,
       decision: formatEvidenceGain(priorGain, nextGain),
-      output: { before: priorGain, after: nextGain, improved },
+      output: {
+        ...diffEvidenceIds(beforeIds, hits.map((hit) => hit.chunkId)),
+        sufficiencyIds: matrix.rows.flatMap((row) => row.evidence.slice(0, 3).map((item) => item.chunkId)),
+        contextSize: hits.length,
+        previousStatus: beforeStatus,
+        nextStatus: matrix.rows.map((row) => `${row.criterionId}:${row.status}`),
+        before: priorGain,
+        after: nextGain,
+        improved,
+        reason: improved ? "Evidence gain improved after this round." : "This round added no supported, partial, phenomenon, or paper gain.",
+      },
       latencyMs: 0,
     });
     const gaps = flags.gaps ? detectRequiredGaps(frozen, matrix, tracer) : [];
@@ -464,6 +482,19 @@ export async function answerResearchQuery(
 
   const answerHits = citationHits(hits, adaptive?.papersFetched ?? []);
   const citations = toCitations(answerHits);
+  await tracer.stage({
+    stage: "llm_context",
+    moduleName: "pipeline",
+    inputSummary: "generator and verifier",
+    decision: `${answerHits.length} passages selected for answering`,
+    output: {
+      evidenceIds: answerHits.map((hit) => hit.chunkId),
+      excerptChars: answerHits.map((hit) => Math.min(hit.text.length, 1800)),
+      truncated: hits.length > answerHits.length || answerHits.some((hit) => hit.text.length > 1800),
+      sufficiencyIds: matrix.rows.flatMap((row) => row.evidence.slice(0, 3).map((item) => item.chunkId)),
+    },
+    latencyMs: 0,
+  });
   const tGen = Date.now();
   let generated = getLlmConfig()
     ? await synthesizeAnswer({
@@ -477,6 +508,15 @@ export async function answerResearchQuery(
       })
     : { answer: retrievalOnlyAnswer(hits, matrix), model: null };
 
+  let claims = extractClaimRecords(generated.answer, citations);
+  await tracer.stage({
+    stage: "claim_extract",
+    moduleName: "claimLifecycle",
+    inputSummary: `${claims.length} claims`,
+    decision: `${claims.length} claims extracted`,
+    output: claims,
+    latencyMs: 0,
+  });
   let verification = await verifyResponse({
     answer: generated.answer,
     selected: frozen,
@@ -485,6 +525,15 @@ export async function answerResearchQuery(
     tracer,
     budget,
   });
+  claims = applyVerification(claims, verification);
+  await tracer.stage({
+    stage: "claim_verify",
+    moduleName: "claimLifecycle",
+    inputSummary: `${claims.length} claims`,
+    decision: `${claims.filter((claim) => claim.verification.verdict === "unsupported").length} unsupported`,
+    output: claims,
+    latencyMs: 0,
+  });
 
   if (
     verification.requiresRevision &&
@@ -492,6 +541,7 @@ export async function answerResearchQuery(
     budget.revisionsUsed < budgets.maxRevisions
   ) {
     budget.revisionsUsed += 1;
+    const priorClaims = claims;
     generated = await synthesizeAnswer({
       query: retrievalQuery,
       profile,
@@ -502,6 +552,7 @@ export async function answerResearchQuery(
       budget,
       revisionNotes: verification.notes,
     });
+    claims = markRevision(priorClaims, generated.answer);
     verification = await verifyResponse({
       answer: generated.answer,
       selected: frozen,
@@ -510,20 +561,45 @@ export async function answerResearchQuery(
       tracer,
       budget,
     });
+    claims = applyVerification(extractClaimRecords(generated.answer, citations), verification);
+    await tracer.stage({
+      stage: "claim_reverify",
+      moduleName: "claimLifecycle",
+      inputSummary: `${claims.length} claims`,
+      decision: `${claims.filter((claim) => claim.verification.verdict === "unsupported").length} unsupported after revision`,
+      output: claims,
+      latencyMs: 0,
+    });
   }
 
   const gateFailed = Boolean(generated.model) && verification.requiresRevision;
-  const answer = gateFailed
+  let answer = gateFailed
     ? qualifyAnswer(generated.answer, matrix, verification, answerHits)
     : finalizeAnswer(generated.answer, matrix, verification);
+  claims = finalizeClaims(claims, answer);
+  const escaped = escapedClaims(claims);
+  if (escaped.length) {
+    answer = stripRejectedClaims(answer, claims);
+    claims = finalizeClaims(claims, answer);
+  }
+  await tracer.stage({
+    stage: "claim_lifecycle",
+    moduleName: "claimLifecycle",
+    inputSummary: `${claims.length} claims`,
+    decision: escaped.length
+      ? `${escaped.length} unsupported claims were removed after finalization`
+      : "No unsupported claim remained in the final answer",
+    output: { claims, escaped: escaped.map((claim) => claim.claim_id) },
+    latencyMs: 0,
+  });
   await tracer.stage({
     stage: "verification_gate",
     moduleName: "pipeline",
     inputSummary: verification.requiresRevision ? "verification still requested changes" : "verification accepted",
-    decision: gateFailed
+    decision: gateFailed || escaped.length
       ? "Returned supported claims and unresolved gaps."
       : "Returned the verified answer.",
-    output: { gateFailed, unsupportedClaims: verification.unsupportedClaims },
+    output: { gateFailed: gateFailed || escaped.length > 0, unsupportedClaims: verification.unsupportedClaims },
     latencyMs: 0,
   });
   await tracer.stage({
@@ -544,7 +620,7 @@ export async function answerResearchQuery(
     citations,
     claims: extractClaims(answer, citations),
     evidenceCount: hits.length,
-    mode: gateFailed ? "qualified" : generated.model ? "grounded" : "retrieval_only",
+    mode: gateFailed || escaped.length ? "qualified" : generated.model ? "grounded" : "retrieval_only",
     model: generated.model,
     sessionId,
     traceId: tracer.id,
