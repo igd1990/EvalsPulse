@@ -1,0 +1,423 @@
+import { retrieveEvidence, type EvidenceHit, type RetrievalMode, type RetrieveFilters } from "@/lib/kb/retrieve";
+import { isEvalDomainQuestion } from "@/lib/kb/domain";
+import {
+  appendTurns,
+  ensureSession,
+  isFollowUpQuestion,
+  loadHistory,
+  rewriteFollowUp,
+} from "@/lib/chat/session";
+import { getLlmConfig } from "@/lib/llm/openai";
+import { analyzeQuery } from "@/lib/research/query-analyzer";
+import { freezeCriteria, selectApplicableRubrics } from "@/lib/research/rubric-selector";
+import { generateGapQueries, generateSearchQueries } from "@/lib/research/query-planner";
+import { generateTaskRubrics } from "@/lib/research/generated-rubrics";
+import type { SearchQuery, SelectedCriterion } from "@/lib/research/types";
+import { hybridSearch } from "@/lib/research/evidence-retriever";
+import { extractEvidence, mergeAndDeduplicate } from "@/lib/research/evidence-extractor";
+import { assessEvidence, initializeMatrix } from "@/lib/research/evidence-matrix";
+import { detectRequiredGaps } from "@/lib/research/gap-detector";
+import {
+  baselineLlmAnswer,
+  retrievalOnlyAnswer,
+  synthesizeAnswer,
+} from "@/lib/research/response-generator";
+import { finalizeAnswer, verifyResponse } from "@/lib/research/response-verifier";
+import { budgetExhausted, createBudgetState, getResearchBudgets } from "@/lib/research/budgets";
+import { QueryTracer } from "@/lib/research/tracer";
+import type { PipelineId } from "@/lib/research/types";
+import { extractClaims, citationCheck, type ChatCitation } from "@/lib/kb/citations";
+import type { ChatAnswer } from "@/lib/kb/chat";
+
+function takeBudgetedQueries(
+  queries: SearchQuery[],
+  selected: SelectedCriterion[],
+  remaining: number,
+): SearchQuery[] {
+  if (remaining <= 0) return [];
+  const required = new Set(
+    selected.filter((row) => row.applicability === "required").map((row) => row.id),
+  );
+  const original = queries.filter((query) => query.kind === "original");
+  const requiredQueries = queries.filter(
+    (query) => query.criterionId && required.has(query.criterionId),
+  );
+  const rest = queries.filter(
+    (query) =>
+      query.kind !== "original" &&
+      !(query.criterionId && required.has(query.criterionId)),
+  );
+  return [...original, ...requiredQueries, ...rest].slice(0, remaining);
+}
+
+function toCitations(hits: EvidenceHit[]): ChatCitation[] {
+  return hits.map((hit) => ({
+    key: hit.citationKey,
+    title: hit.title,
+    arxivId: hit.arxivId,
+    url: hit.primaryUrl,
+    sectionPath: hit.sectionPath,
+    chunkIndex: hit.chunkIndex,
+    score: hit.score,
+    excerpt: hit.text.slice(0, 320) + (hit.text.length > 320 ? "…" : ""),
+  }));
+}
+
+function pipelineFlags(pipeline: PipelineId) {
+  return {
+    retrieve: pipeline !== "A",
+    allRubrics: pipeline === "C",
+    dynamicRubrics: pipeline === "D" || pipeline === "E" || pipeline === "F",
+    criterionSearch: pipeline === "E" || pipeline === "F",
+    gaps: pipeline === "F",
+    generatedRubrics: pipeline === "G",
+    baselineRag: pipeline === "B",
+  };
+}
+
+export async function answerResearchQuery(
+  question: string,
+  options: {
+    sessionId?: string | null;
+    filters?: RetrieveFilters;
+    retrievalMode?: RetrievalMode;
+    persist?: boolean;
+    pipeline?: PipelineId;
+  } = {},
+): Promise<ChatAnswer> {
+  const q = question.trim();
+  const persist = options.persist !== false;
+  const pipeline = options.pipeline ?? "F";
+  const flags = pipelineFlags(pipeline);
+  const sessionId = persist
+    ? await ensureSession(options.sessionId)
+    : options.sessionId || "ephemeral";
+  const history = persist ? await loadHistory(sessionId) : [];
+  const followUp = isFollowUpQuestion(q);
+  const retrievalQuery = followUp ? rewriteFollowUp(q, history) : q;
+  const retrievalMode = options.retrievalMode ?? "hybrid";
+  const tracer = new QueryTracer(sessionId, persist);
+  await tracer.start({
+    question: q,
+    retrievalQuery,
+    rewrittenQuery: retrievalQuery,
+    filters: options.filters,
+    pipeline,
+    retrievalMode,
+  });
+
+  const finish = async (result: ChatAnswer, extra?: Partial<ChatAnswer>) => {
+    const merged = { ...result, ...extra, sessionId, retrievalQuery, retrievalMode };
+    if (persist) {
+      merged.traceId = await tracer.finish({
+        mode: merged.mode,
+        status: merged.mode === "insufficient_evidence" ? "refused" : merged.mode,
+        model: merged.model,
+        retrieveMs: merged.retrieveMs ?? 0,
+        generateMs: merged.generateMs ?? 0,
+        answer: merged.answer,
+        evidence: merged.citations,
+        profile: merged.profile,
+        criteria: merged.selectedCriteria,
+        matrix: merged.evidenceMatrix,
+        verification: merged.verification,
+        claims: merged.claims,
+        gaps: merged.gaps,
+      });
+      await appendTurns(sessionId, [
+        { role: "user", content: q },
+        { role: "assistant", content: merged.answer },
+      ]);
+    }
+    return merged;
+  };
+
+  const empty = async (answer: string): Promise<ChatAnswer> =>
+    finish({
+      answer,
+      citations: [],
+      claims: [],
+      evidenceCount: 0,
+      mode: "insufficient_evidence",
+      model: null,
+      sessionId,
+      traceId: tracer.id,
+      retrievalQuery,
+      retrievalMode,
+      pipeline,
+    });
+
+  await tracer.stage({
+    stage: "follow_up_rewrite",
+    moduleName: "session",
+    inputSummary: q,
+    decision: followUp ? `rewrote to: ${retrievalQuery}` : "used original query",
+    output: { followUp, retrievalQuery },
+    latencyMs: 0,
+  });
+
+  if (!q) {
+    return empty("Ask a question about AI evaluation research in the seed corpus.");
+  }
+
+  const domainOk = isEvalDomainQuestion(followUp ? retrievalQuery : q);
+  await tracer.stage({
+    stage: "domain_gate",
+    moduleName: "domain",
+    inputSummary: followUp ? retrievalQuery : q,
+    decision: domainOk ? "in domain" : "refused as off-corpus",
+    output: { domainOk },
+    latencyMs: 0,
+  });
+  if (!domainOk) {
+    return empty(
+      "This corpus is AI evaluation research (judges, rubrics, metrics, protocols, hallucination detection). That question is outside the knowledge base.",
+    );
+  }
+
+  const budgets = getResearchBudgets();
+  const budget = createBudgetState();
+  const tRetrieve = Date.now();
+
+  if (pipeline === "A") {
+    const generated = await baselineLlmAnswer({ query: retrievalQuery, tracer, budget });
+    return finish({
+      answer: generated.answer,
+      citations: [],
+      claims: [],
+      evidenceCount: 0,
+      mode: generated.model ? "grounded" : "retrieval_only",
+      model: generated.model,
+      sessionId,
+      traceId: tracer.id,
+      retrievalQuery,
+      retrievalMode,
+      pipeline,
+      retrieveMs: 0,
+      generateMs: Date.now() - tRetrieve,
+    });
+  }
+
+  if (flags.baselineRag) {
+    const hits = await retrieveEvidence(retrievalQuery, {
+      limit: 8,
+      mode: retrievalMode,
+      filters: options.filters,
+    });
+    await tracer.call({
+      stage: "criterion_retrieval",
+      kind: "retrieve",
+      provider: "evalspulse-kb",
+      model: retrievalMode,
+      prompt: retrievalQuery,
+      response: JSON.stringify(hits.map((hit) => hit.citationKey)),
+      latencyMs: Date.now() - tRetrieve,
+    });
+    if (hits.length === 0) {
+      return empty("Insufficient evidence in the EvalsPulse knowledge base for this question.");
+    }
+    const citations = toCitations(hits);
+    if (!getLlmConfig()) {
+      const answer = retrievalOnlyAnswer(hits, { rows: [] });
+      return finish({
+        answer,
+        citations,
+        claims: extractClaims(answer, citations),
+        evidenceCount: hits.length,
+        mode: "retrieval_only",
+        model: null,
+        sessionId,
+        traceId: tracer.id,
+        retrievalQuery,
+        retrievalMode,
+        pipeline,
+        retrieveMs: Date.now() - tRetrieve,
+        generateMs: 0,
+      });
+    }
+    const generated = await synthesizeAnswer({
+      query: retrievalQuery,
+      profile: {
+        intent: "evaluation_design",
+        target: "unspecified",
+        evaluator: "unspecified",
+        evaluation_objective: "unspecified",
+        domain: "general",
+        task: "evaluation",
+        requires_empirical_evidence: true,
+      },
+      selected: [],
+      matrix: { rows: [] },
+      hits,
+      tracer,
+      budget,
+    });
+    return finish({
+      answer: generated.answer,
+      citations,
+      claims: extractClaims(generated.answer, citations),
+      evidenceCount: hits.length,
+      mode: "grounded",
+      model: generated.model,
+      sessionId,
+      traceId: tracer.id,
+      retrievalQuery,
+      retrievalMode,
+      pipeline,
+      retrieveMs: Date.now() - tRetrieve,
+      generateMs: Date.now() - tRetrieve,
+    });
+  }
+
+  const profile = await analyzeQuery(retrievalQuery, { tracer, budget });
+  const selected = flags.generatedRubrics
+    ? await generateTaskRubrics(retrievalQuery, profile, { tracer, budget })
+    : flags.allRubrics
+      ? await selectApplicableRubrics(profile, retrievalQuery, {
+          mode: "all",
+          tracer,
+          budget,
+        })
+      : await selectApplicableRubrics(profile, retrievalQuery, { tracer, budget });
+
+  const frozen = freezeCriteria(selected);
+  await tracer.stage({
+    stage: "freeze_criteria",
+    moduleName: "rubricSelector",
+    inputSummary: profile.intent,
+    decision: "froze selected criteria before generation",
+    output: frozen.filter((row) => row.applicability !== "not_applicable"),
+    latencyMs: 0,
+  });
+
+  let matrix = initializeMatrix(frozen);
+  let evidence = [] as ReturnType<typeof extractEvidence>;
+  let hits: EvidenceHit[] = [];
+  const rounds = flags.gaps ? budgets.maxRetrievalRounds : 1;
+  let searchQueries = generateSearchQueries(retrievalQuery, profile, frozen, {
+    criterionSpecific: flags.criterionSearch || flags.generatedRubrics,
+    tracer,
+  });
+  if (!flags.criterionSearch && !flags.generatedRubrics) {
+    searchQueries = [{ id: "q-original", kind: "original", text: retrievalQuery }];
+  }
+
+  for (let round = 0; round < rounds; round++) {
+    if (budgetExhausted(budget, budgets)) break;
+    const remaining = budgets.maxSearchQueries - budget.queriesUsed;
+    const reserve = flags.gaps && round === 0 ? Math.min(4, Math.max(0, remaining - 1)) : 0;
+    searchQueries = takeBudgetedQueries(searchQueries, frozen, remaining - reserve);
+    if (searchQueries.length === 0) break;
+    const found = await hybridSearch(searchQueries, {
+      retrievalMode,
+      filters: options.filters,
+      tracer,
+      budget,
+      budgets,
+    });
+    const byId = new Map(hits.map((hit) => [hit.chunkId, hit]));
+    for (const hit of found) {
+      const prev = byId.get(hit.chunkId);
+      if (!prev || hit.score > prev.score) byId.set(hit.chunkId, hit);
+    }
+    hits = [...byId.values()].sort((a, b) => b.score - a.score);
+    const extracted = extractEvidence(hits, frozen, tracer);
+    const before = evidence.length;
+    evidence = mergeAndDeduplicate(evidence, extracted);
+    matrix = assessEvidence(frozen, evidence, tracer);
+    const gaps = flags.gaps ? detectRequiredGaps(frozen, matrix, tracer) : [];
+    if (!flags.gaps || gaps.length === 0 || evidence.length === before) break;
+    searchQueries = generateGapQueries(gaps, retrievalQuery, profile);
+  }
+
+  const retrieveMs = Date.now() - tRetrieve;
+  if (hits.length === 0) {
+    return empty(
+      "Insufficient evidence in the EvalsPulse knowledge base for this question. Seed the research corpus with `npm run kb:seed`.",
+    );
+  }
+
+  const citations = toCitations(hits.slice(0, 12));
+  const tGen = Date.now();
+  let generated = getLlmConfig()
+    ? await synthesizeAnswer({
+        query: retrievalQuery,
+        profile,
+        selected: frozen,
+        matrix,
+        hits: hits.slice(0, 12),
+        tracer,
+        budget,
+      })
+    : { answer: retrievalOnlyAnswer(hits, matrix), model: null };
+
+  let verification = await verifyResponse({
+    answer: generated.answer,
+    selected: frozen,
+    matrix,
+    hits: hits.slice(0, 12),
+    tracer,
+    budget,
+  });
+
+  if (
+    verification.requiresRevision &&
+    getLlmConfig() &&
+    budget.revisionsUsed < budgets.maxRevisions
+  ) {
+    budget.revisionsUsed += 1;
+    generated = await synthesizeAnswer({
+      query: retrievalQuery,
+      profile,
+      selected: frozen,
+      matrix,
+      hits: hits.slice(0, 12),
+      tracer,
+      budget,
+      revisionNotes: verification.notes,
+    });
+    verification = await verifyResponse({
+      answer: generated.answer,
+      selected: frozen,
+      matrix,
+      hits: hits.slice(0, 12),
+      tracer,
+      budget,
+    });
+  }
+
+  const answer = finalizeAnswer(generated.answer, matrix, verification);
+  await tracer.stage({
+    stage: "citation_finalization",
+    moduleName: "pipeline",
+    inputSummary: `${citations.length} citations`,
+    decision: citationCheck(answer, citations).ok ? "citation indexes valid" : "citation index issue",
+    output: { verification },
+    latencyMs: 0,
+  });
+
+  const gaps = matrix.rows
+    .filter((row) => row.applicability === "required" && row.status !== "supported")
+    .map((row) => row.criterionId);
+
+  return finish({
+    answer,
+    citations,
+    claims: extractClaims(answer, citations),
+    evidenceCount: hits.length,
+    mode: generated.model ? "grounded" : "retrieval_only",
+    model: generated.model,
+    sessionId,
+    traceId: tracer.id,
+    retrievalQuery,
+    retrievalMode,
+    pipeline,
+    profile,
+    selectedCriteria: frozen,
+    evidenceMatrix: matrix,
+    verification,
+    gaps,
+    retrieveMs,
+    generateMs: Date.now() - tGen,
+  });
+}

@@ -1,0 +1,27 @@
+{
+  "id": "EQ20",
+  "version": "1.0",
+  "category": "measurement_protocol",
+  "question": "Does the response discuss whether reported numbers are comparable across protocols?",
+  "importance": "Two agreement or accuracy numbers are not comparable if scale, exclusions, or pooling differ.",
+  "applicable_intents": [
+    "metric_selection",
+    "protocol_design",
+    "evaluator_comparison"
+  ],
+  "evidence_requirements": [
+    "comparability",
+    "protocol_difference",
+    "reporting_checklist"
+  ],
+  "applicability_conditions": [
+    "The query compares papers, judges, or reported scores"
+  ],
+  "sources": [
+    {
+      "paper_id": "2606.00093",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

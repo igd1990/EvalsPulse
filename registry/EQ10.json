@@ -1,0 +1,31 @@
+{
+  "id": "EQ10",
+  "version": "1.0",
+  "category": "failure_attribution",
+  "question": "Does the response attribute observed failures to data, model, protocol, or judge causes?",
+  "importance": "A failure rate without a cause does not tell a practitioner what to change.",
+  "applicable_intents": [
+    "failure_analysis",
+    "failure_detection",
+    "evaluation_design"
+  ],
+  "evidence_requirements": [
+    "failure_cause",
+    "attribution_evidence",
+    "alternative_explanation"
+  ],
+  "applicability_conditions": [
+    "The query asks why an evaluation or system failed"
+  ],
+  "sources": [
+    {
+      "paper_id": "2401.00396",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2310.11511",
+      "section": "unverified"
+    }
+  ],
+  "status": "draft"
+}

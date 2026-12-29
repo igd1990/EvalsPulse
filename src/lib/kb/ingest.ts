@@ -37,12 +37,19 @@ export async function ingestSeedPaper(paper: SeedPaper): Promise<KbIngestResult>
     const contentHash = hashDocumentBody(bodyForHash);
     const itemId = await linkFeedItem(payload.arxivId, payload.primaryUrl);
 
+    const sectionChunks =
+      payload.sections.length > 0
+        ? payload.sections.flatMap((section) =>
+            chunkText(section.text, { sectionPath: section.sectionPath }),
+          )
+        : payload.fullText
+          ? chunkText(payload.fullText, { sectionPath: "full_text" })
+          : [];
     const chunks = [
       ...chunkText(payload.abstract || paper.title, { sectionPath: "abstract" }),
-      ...(payload.fullText
-        ? chunkText(payload.fullText, { sectionPath: "full_text" })
-        : []),
+      ...sectionChunks,
     ].map((c, i) => ({ ...c, chunkIndex: i }));
+    const notes = extractPaperNotes(payload.abstract, payload.fullText);
 
     const doc = await prisma.$transaction(async (tx) => {
       const existing = await tx.researchDocument.findUnique({
@@ -70,6 +77,7 @@ export async function ingestSeedPaper(paper: SeedPaper): Promise<KbIngestResult>
         extractionNotes: payload.extractionNotes,
         contentHash,
         tagsJson: JSON.stringify(["seed", "evals", paper.why]),
+        notesJson: JSON.stringify(notes),
       };
 
       const saved = existing
@@ -130,9 +138,35 @@ export async function ingestSeedCorpus(options?: {
   for (const paper of papers) {
     results.push(await ingestSeedPaper(paper));
     // Be polite to arXiv / ar5iv
-    await new Promise((r) => setTimeout(r, 350));
+    await new Promise((r) => setTimeout(r, 1200));
   }
   return results;
+}
+
+function firstMatch(text: string, patterns: RegExp[]): string | null {
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match?.[1]) return match[1].replace(/\s+/g, " ").trim().slice(0, 280);
+  }
+  return null;
+}
+
+/** Best-effort structured notes from abstract/full text. Empty fields stay null. */
+export function extractPaperNotes(abstract: string | null, fullText: string | null) {
+  const text = `${abstract ?? ""}\n${fullText ?? ""}`;
+  return {
+    evaluation_objective: firstMatch(text, [
+      /we (?:evaluate|study|measure|investigate) ([^.]{12,180})/i,
+    ]),
+    target: firstMatch(text, [/evaluat(?:e|ing) ([^.]{8,120})/i]),
+    evaluator: firstMatch(text, [/\b(LLM[- ]as[- ]a[- ]judge|GPT-4|judges?)\b/i]),
+    metrics: firstMatch(text, [/\b(accuracy|agreement|precision|recall|kappa|faithfulness)[^.]{0,80}/i]),
+    datasets: firstMatch(text, [/\b([A-Z][A-Za-z0-9-]{2,}(?:QA|Bar|Bench|Truth))\b/]),
+    models: firstMatch(text, [/\b(GPT-4|GPT-3\.5|Claude|Llama)[^.]{0,60}/i]),
+    protocol: firstMatch(text, [/\b(pairwise|pointwise|rubric|human evaluation)[^.]{0,80}/i]),
+    results: firstMatch(text, [/\b(we find|results show|we discover) ([^.]{12,180})/i]),
+    limitations: firstMatch(text, [/\b(limitation|however) ([^.]{12,180})/i]),
+  };
 }
 
 export async function kbStats() {

@@ -1,0 +1,50 @@
+{"id":"ms-01","category":"metric_selection","question":"Which metrics should I report when comparing rubric-based LLM judges?","heldOut":false}
+{"id":"ms-02","category":"metric_selection","question":"Is accuracy enough to evaluate a hallucination detector?","heldOut":false}
+{"id":"ms-03","category":"metric_selection","question":"When should I report precision and recall instead of a single agreement score?","heldOut":false}
+{"id":"ms-04","category":"metric_selection","question":"How should I choose between Cohen's kappa and accuracy for an LLM judge?","heldOut":false}
+{"id":"ms-05","category":"metric_selection","question":"What RAG evaluation metrics does Ragas define, and when are they appropriate?","heldOut":true}
+{"id":"ms-06","category":"metric_selection","question":"Which metric captures citation faithfulness for generated answers?","heldOut":false}
+{"id":"ms-07","category":"metric_selection","question":"Should I use pairwise preference or pointwise rubric scores for instruction following?","heldOut":false}
+{"id":"ms-08","category":"metric_selection","question":"How do I measure whether a judge is calibrated?","heldOut":false}
+{"id":"ms-09","category":"metric_selection","question":"What should a reporting checklist include so agreement numbers are comparable?","heldOut":false}
+{"id":"ms-10","category":"metric_selection","question":"Why add error bars when reporting language-model evaluation scores?","heldOut":true}
+{"id":"es-01","category":"evaluator_selection","question":"Is GPT-4 a reliable evaluator for detecting hallucinations in a RAG application?","heldOut":false}
+{"id":"es-02","category":"evaluator_selection","question":"Should I use an LLM judge or human labels to evaluate instruction following?","heldOut":false}
+{"id":"es-03","category":"evaluator_selection","question":"When is G-Eval a reasonable grader for NLG outputs?","heldOut":false}
+{"id":"es-04","category":"evaluator_selection","question":"Can a cheaper model replace GPT-4 as a judge if I escalate uncertain cases?","heldOut":false}
+{"id":"es-05","category":"evaluator_selection","question":"Which evaluator should I use for RAG faithfulness?","heldOut":true}
+{"id":"es-06","category":"evaluator_selection","question":"Is RewardBench useful for choosing a grader model?","heldOut":false}
+{"id":"es-07","category":"evaluator_selection","question":"Should a research assistant retrieve and cite papers before answering evaluation questions?","heldOut":false}
+{"id":"es-08","category":"evaluator_selection","question":"When should I refuse to trust an LLM judge and ask a human instead?","heldOut":false}
+{"id":"es-09","category":"evaluator_selection","question":"Is an LLM judge appropriate for scholarly answers that need citations and limitations?","heldOut":false}
+{"id":"es-10","category":"evaluator_selection","question":"How do I choose an evaluator for a domain that differs from the judge's training papers?","heldOut":true}
+{"id":"er-01","category":"evaluator_reliability","question":"What biases affect LLM-as-a-judge systems such as MT-Bench?","heldOut":false}
+{"id":"er-02","category":"evaluator_reliability","question":"Do LLM evaluators get misled by engaging tone rather than instruction following?","heldOut":false}
+{"id":"er-03","category":"evaluator_reliability","question":"How robust are LLM judges to adversarial output pairs?","heldOut":false}
+{"id":"er-04","category":"evaluator_reliability","question":"Does swapping the order of two answers change an LLM judge verdict?","heldOut":false}
+{"id":"er-05","category":"evaluator_reliability","question":"How well do LLM judges agree with human preference labels?","heldOut":true}
+{"id":"er-06","category":"evaluator_reliability","question":"Can protocol choices change measured judge agreement without changing verdicts?","heldOut":false}
+{"id":"er-07","category":"evaluator_reliability","question":"What happens to agreement if abstentions are dropped?","heldOut":false}
+{"id":"er-08","category":"evaluator_reliability","question":"Are current research QA systems covering rubric items such as limitations and citations?","heldOut":false}
+{"id":"er-09","category":"evaluator_reliability","question":"How consistent is an LLM grader across repeated evaluations?","heldOut":false}
+{"id":"er-10","category":"evaluator_reliability","question":"Does TruthfulQA show that models can look capable while repeating falsehoods?","heldOut":true}
+{"id":"pd-01","category":"protocol_design","question":"How should I handle invalid or abstaining judge outputs in an agreement study?","heldOut":false}
+{"id":"pd-02","category":"protocol_design","question":"How should verdicts be aggregated across rubric criteria?","heldOut":false}
+{"id":"pd-03","category":"protocol_design","question":"What cases should I include when building an instruction-following judge benchmark?","heldOut":false}
+{"id":"pd-04","category":"protocol_design","question":"How do I design a hallucination evaluation set with usable ground truth?","heldOut":false}
+{"id":"pd-05","category":"protocol_design","question":"What should a RAG evaluation protocol measure besides answer fluency?","heldOut":true}
+{"id":"pd-06","category":"protocol_design","question":"How should citation evaluation decide whether a claim is supported?","heldOut":false}
+{"id":"pd-07","category":"protocol_design","question":"How can I design an evaluation that reports uncertainty rather than a single rank?","heldOut":false}
+{"id":"pd-08","category":"protocol_design","question":"When should an evaluation pipeline retrieve again for missing evidence?","heldOut":false}
+{"id":"pd-09","category":"protocol_design","question":"How should a rubric-based scholarly QA evaluation define coverage?","heldOut":false}
+{"id":"pd-10","category":"protocol_design","question":"What protocol details must be fixed before two judge scores can be compared?","heldOut":true}
+{"id":"fa-01","category":"failure_analysis","question":"Why do LLM judges fail on LLMBar adversarial examples?","heldOut":false}
+{"id":"fa-02","category":"failure_analysis","question":"What kinds of hallucinations appear in RAG responses, and how are they labeled?","heldOut":false}
+{"id":"fa-03","category":"failure_analysis","question":"Why might a high judge accuracy hide missed failures?","heldOut":false}
+{"id":"fa-04","category":"failure_analysis","question":"How can long-context position cause a model to miss relevant evidence?","heldOut":false}
+{"id":"fa-05","category":"failure_analysis","question":"When should a RAG system retrieve more evidence or critique its own answer?","heldOut":true}
+{"id":"fa-06","category":"failure_analysis","question":"Why do research assistants miss limitation and citation rubric items?","heldOut":false}
+{"id":"fa-07","category":"failure_analysis","question":"What failure modes should I check before trusting an LLM judge in production?","heldOut":false}
+{"id":"fa-08","category":"failure_analysis","question":"Can automatic RAG evaluation fail because the evaluator itself is uncalibrated?","heldOut":false}
+{"id":"fa-09","category":"failure_analysis","question":"How should I attribute a bad evaluation result to labels, protocol, or the judge?","heldOut":false}
+{"id":"fa-10","category":"failure_analysis","question":"Why might two papers report incompatible agreement numbers for similar judges?","heldOut":true}

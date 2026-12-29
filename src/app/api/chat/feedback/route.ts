@@ -15,6 +15,11 @@ export async function POST(req: NextRequest) {
       traceId?: string;
       helpful?: boolean;
       comment?: string;
+      missedConsideration?: string;
+      irrelevantMetric?: string;
+      evidenceSupport?: string;
+      usableForDesign?: boolean;
+      wouldAnswerDifferently?: string;
     };
     if (betaCodeRequired()) {
       const cookie = req.cookies.get("evalspulse_beta")?.value;
@@ -41,6 +46,12 @@ export async function POST(req: NextRequest) {
         traceId: body.traceId ?? null,
         helpful: body.helpful,
         comment: body.comment?.slice(0, 500) || null,
+        missedConsideration: body.missedConsideration?.slice(0, 1000) || null,
+        irrelevantMetric: body.irrelevantMetric?.slice(0, 1000) || null,
+        evidenceSupport: body.evidenceSupport?.slice(0, 1000) || null,
+        usableForDesign:
+          typeof body.usableForDesign === "boolean" ? body.usableForDesign : null,
+        wouldAnswerDifferently: body.wouldAnswerDifferently?.slice(0, 1000) || null,
       },
     });
     return NextResponse.json({ ok: true, id: row.id });

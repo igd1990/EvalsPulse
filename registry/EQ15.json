@@ -1,0 +1,27 @@
+{
+  "id": "EQ15",
+  "version": "1.0",
+  "category": "measurement_protocol",
+  "question": "Does the response discuss how verdicts are aggregated across items, judges, or rubric criteria?",
+  "importance": "Pooling choices can make the same verdicts support different reported numbers.",
+  "applicable_intents": [
+    "protocol_design",
+    "metric_selection",
+    "evaluation_design"
+  ],
+  "evidence_requirements": [
+    "aggregation_rule",
+    "pooling_unit",
+    "criterion_level_vs_item_level"
+  ],
+  "applicability_conditions": [
+    "Multiple verdicts will be combined into one reported result"
+  ],
+  "sources": [
+    {
+      "paper_id": "2606.00093",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

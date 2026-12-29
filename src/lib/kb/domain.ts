@@ -52,6 +52,20 @@ const DOMAIN_TERMS = [
   "arxiv",
   "error bar",
   "language model",
+  "rubric",
+  "agreement",
+  "precision",
+  "recall",
+  "abstain",
+  "protocol",
+  "llmbar",
+  "ragtruth",
+  "pairwise",
+  "annotat",
+  "bias",
+  "calibrat",
+  "uncertainty",
+  "reliability",
 ];
 
 /** True when the question is plausibly about AI evaluation / the seed corpus. */

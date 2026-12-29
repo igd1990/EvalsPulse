@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { ingestSeedCorpus, kbStats } from "../src/lib/kb/ingest";
+import { upsertPaperMaps } from "../src/lib/research/paper-maps";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -28,6 +29,9 @@ async function main() {
       console.log(`  [fail] ${r.arxivId}: ${r.error}`);
     }
   }
+
+  const maps = await upsertPaperMaps();
+  console.log(`paper-criterion maps upserted: ${maps}`);
 
   const stats = await kbStats();
   console.log(`KB totals: documents=${stats.documents} chunks=${stats.chunks}`);

@@ -1,0 +1,27 @@
+{
+  "id": "EQ06",
+  "version": "1.0",
+  "category": "robustness",
+  "question": "Does the response discuss superficial characteristics that can mislead an evaluator?",
+  "importance": "Judges can prefer tone, length, or style over the property the evaluation claims to measure.",
+  "applicable_intents": [
+    "evaluator_reliability",
+    "failure_analysis",
+    "evaluator_selection"
+  ],
+  "evidence_requirements": [
+    "superficial_cue",
+    "misleading_preference",
+    "controlled_comparison"
+  ],
+  "applicability_conditions": [
+    "The evaluator scores or ranks generated text"
+  ],
+  "sources": [
+    {
+      "paper_id": "2310.07641",
+      "section": "unverified"
+    }
+  ],
+  "status": "active"
+}

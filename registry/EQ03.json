@@ -1,0 +1,35 @@
+{
+  "id": "EQ03",
+  "version": "1.0",
+  "category": "evaluator_effectiveness",
+  "question": "Does the response discuss failure detection?",
+  "importance": "Accuracy may hide misses and false alarms.",
+  "applicable_intents": [
+    "evaluator_selection",
+    "evaluator_comparison",
+    "failure_detection",
+    "evaluation_design"
+  ],
+  "evidence_requirements": [
+    "precision",
+    "recall",
+    "false_positive_rate",
+    "false_negative_rate",
+    "ground_truth_definition"
+  ],
+  "applicability_conditions": [
+    "The evaluator detects identifiable failures",
+    "Reference labels exist or can be established"
+  ],
+  "sources": [
+    {
+      "paper_id": "2606.00093",
+      "section": "4.4"
+    },
+    {
+      "paper_id": "2401.00396",
+      "section": "5.3"
+    }
+  ],
+  "status": "active"
+}

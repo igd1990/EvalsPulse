@@ -1,0 +1,79 @@
+{
+  "name": "rubric-selector-v0",
+  "cases": [
+    {
+      "id": "hallucination-judge",
+      "question": "Is GPT-4 a reliable evaluator for detecting hallucinations in a RAG application?",
+      "expectRequired": [
+        "EQ02",
+        "EQ03",
+        "EQ07",
+        "EQ09",
+        "EQ12"
+      ]
+    },
+    {
+      "id": "metric-agreement",
+      "question": "Which agreement metric should I report for a rubric-based LLM judge?",
+      "expectRequired": [
+        "EQ02"
+      ]
+    },
+    {
+      "id": "order-bias",
+      "question": "Does swapping answer order change an LLM judge verdict?",
+      "expectRequired": [
+        "EQ05"
+      ]
+    },
+    {
+      "id": "abstention",
+      "question": "How should abstentions be handled when measuring judge agreement?",
+      "expectRequired": [
+        "EQ14"
+      ]
+    },
+    {
+      "id": "error-bars",
+      "question": "Why should evaluation reports include error bars?",
+      "expectRequired": [
+        "EQ19"
+      ]
+    },
+    {
+      "id": "llmbar-tone",
+      "question": "Can superficial tone mislead an LLM evaluator on instruction following?",
+      "expectRequired": [
+        "EQ06"
+      ]
+    },
+    {
+      "id": "confidence",
+      "question": "When should I trust an LLM judge versus escalate to a human?",
+      "expectRequired": [
+        "EQ16"
+      ]
+    },
+    {
+      "id": "coverage",
+      "question": "How should I measure rubric coverage for scholarly research answers?",
+      "expectRequired": [
+        "EQ18"
+      ]
+    },
+    {
+      "id": "transfer",
+      "question": "Does a judge validated on one domain transfer to RAG hallucination detection?",
+      "expectRequired": [
+        "EQ12"
+      ]
+    },
+    {
+      "id": "protocol-compare",
+      "question": "Are two reported agreement numbers comparable across papers?",
+      "expectRequired": [
+        "EQ20"
+      ]
+    }
+  ]
+}

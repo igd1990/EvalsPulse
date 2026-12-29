@@ -1,0 +1,35 @@
+{
+  "id": "EQ04",
+  "version": "1.0",
+  "category": "evaluator_effectiveness",
+  "question": "Does the response discuss agreement between the evaluator and human judgments?",
+  "importance": "An evaluator can look fluent while disagreeing with the labels a practitioner would trust.",
+  "applicable_intents": [
+    "evaluator_selection",
+    "evaluator_comparison",
+    "evaluator_reliability"
+  ],
+  "evidence_requirements": [
+    "human_agreement",
+    "agreement_metric",
+    "annotation_protocol"
+  ],
+  "applicability_conditions": [
+    "Human labels or expert judgments are available or expected"
+  ],
+  "sources": [
+    {
+      "paper_id": "2606.00093",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2306.05685",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2407.18370",
+      "section": "unverified"
+    }
+  ],
+  "status": "draft"
+}

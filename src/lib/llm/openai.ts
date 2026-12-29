@@ -33,3 +33,28 @@ export function createOpenAIClient(config: LlmConfig = getLlmConfig()!): OpenAI 
   }
   return new OpenAI({ apiKey: config.apiKey });
 }
+
+function isUnsupportedTemperatureError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    /temperature/i.test(message) &&
+    /(unsupported|does not support|only the default)/i.test(message)
+  );
+}
+
+/** Call chat completions, retrying without temperature when the model rejects it. */
+export async function createChatCompletion(
+  client: OpenAI,
+  body: OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
+) {
+  try {
+    return await client.chat.completions.create(body);
+  } catch (err) {
+    if (body.temperature === undefined || !isUnsupportedTemperatureError(err)) {
+      throw err;
+    }
+    const retry = { ...body };
+    delete retry.temperature;
+    return await client.chat.completions.create(retry);
+  }
+}

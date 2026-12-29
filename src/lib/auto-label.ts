@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { TAXONOMY_LABELS } from "@/lib/label-taxonomy";
-import { createOpenAIClient, getLlmConfig } from "@/lib/llm/openai";
+import { createChatCompletion, createOpenAIClient, getLlmConfig } from "@/lib/llm/openai";
 
 export type AutoLabelItemResult = {
   itemId: string;
@@ -83,7 +83,7 @@ async function suggestLabelsForItem(input: {
     `Summary: ${input.summary?.trim() || "(none)"}`,
   ].join("\n");
 
-  const completion = await client.chat.completions.create({
+  const completion = await createChatCompletion(client, {
     model: config.model,
     temperature: 0,
     response_format: { type: "json_object" },

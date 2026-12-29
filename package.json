@@ -19,6 +19,13 @@
     "bench:ablate": "tsx scripts/evals-bench.ts --ablate",
     "bench:generate": "tsx scripts/evals-bench.ts --generate",
     "bench:export": "tsx scripts/export-ai-qual.ts",
+    "registry:check": "tsx scripts/registry-check.ts",
+    "registry:evidence": "tsx scripts/registry-evidence.ts",
+    "bench:selector": "tsx scripts/research-bench.ts --selector",
+    "bench:research": "tsx scripts/research-bench.ts",
+    "bench:experiments": "tsx scripts/research-bench.ts --experiments",
+    "bench:failures": "tsx scripts/failure-list.ts",
+    "feedback:export": "tsx scripts/export-researcher-feedback.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

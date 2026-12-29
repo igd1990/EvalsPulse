@@ -1,0 +1,31 @@
+{
+  "id": "EQ01",
+  "version": "1.0",
+  "category": "evaluation_design",
+  "question": "Does the response identify the evaluation objective and the system or output being evaluated?",
+  "importance": "A recommendation is hard to use if the evaluation target and objective stay implicit.",
+  "applicable_intents": [
+    "evaluation_design",
+    "protocol_design",
+    "evaluator_selection"
+  ],
+  "evidence_requirements": [
+    "evaluation_objective",
+    "evaluation_target",
+    "intended_use"
+  ],
+  "applicability_conditions": [
+    "The query asks how to evaluate a model, judge, or application"
+  ],
+  "sources": [
+    {
+      "paper_id": "2306.05685",
+      "section": "unverified"
+    },
+    {
+      "paper_id": "2303.16634",
+      "section": "unverified"
+    }
+  ],
+  "status": "draft"
+}

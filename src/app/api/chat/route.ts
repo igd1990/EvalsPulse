@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { answerWithKb } from "@/lib/kb/chat";
 import { retrieveEvidence, type RetrievalMode } from "@/lib/kb/retrieve";
+import type { PipelineId } from "@/lib/research/types";
 import { getEnvDebug, hasOpenAIKey } from "@/lib/env";
 import {
   betaCodeMatches,
@@ -11,7 +12,7 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 function readBeta(req: NextRequest, bodyCode?: string): boolean {
   if (!betaCodeRequired()) return true;
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest) {
       sessionId?: string;
       betaCode?: string;
       retrievalMode?: RetrievalMode;
+      pipeline?: PipelineId | "research" | "baseline_rag";
       filters?: {
         fullTextOnly?: boolean;
         arxivIds?: string[];
@@ -78,6 +80,7 @@ export async function POST(req: NextRequest) {
       sessionId: body.sessionId,
       filters: body.filters,
       retrievalMode: body.retrievalMode ?? "hybrid",
+      pipeline: body.pipeline ?? "F",
     });
     const envDebug = getEnvDebug();
     const res = NextResponse.json({

@@ -1,0 +1,182 @@
+import { loadRegistry } from "@/lib/research/registry";
+import type {
+  CriterionApplicability,
+  QueryProfile,
+  RubricQuestion,
+  SelectedCriterion,
+} from "@/lib/research/types";
+import { completeJson } from "@/lib/research/llm";
+import type { QueryTracer } from "@/lib/research/tracer";
+import type { BudgetState } from "@/lib/research/budgets";
+
+function heuristicApplicability(
+  rubric: RubricQuestion,
+  profile: QueryProfile,
+  query: string,
+): { applicability: CriterionApplicability; reason: string } {
+  const q = query.toLowerCase();
+  const intentHit = rubric.applicable_intents.includes(profile.intent);
+  const pairwise = /\b(pair|versus|vs\.?|compare|order|position|swap)\b/.test(q);
+
+  const requiredByKeyword: Record<string, RegExp> = {
+    EQ02: /\b(metric|precision|recall|agreement|kappa|accuracy)\b/,
+    EQ03: /\b(hallucination|failure detection|false positive|false negative|precision|recall)\b/,
+    EQ04: /\b(human (label|judgment|agreement)|agree with human)\b/,
+    EQ05: /\b(order|position|swap|pairwise)\b/,
+    EQ06: /\b(superficial|tone|length|verbosity|engaging)\b/,
+    EQ07: /\b(fail|failure|blind spot|reliable|bias)\b/,
+    EQ09: /\b(ground truth|label|annotat|hallucination)\b/,
+    EQ11: /\b(adversarial|attack|robust)\b/,
+    EQ12: /\b(domain|transfer|across|rag application)\b/,
+    EQ13: /\b(data selection|which cases|include)\b/,
+    EQ14: /\b(abstain|abstentions?|invalid outputs?|exceptions?)\b/,
+    EQ15: /\b(aggregat|pool)\b/,
+    EQ16: /\b(confidence|calibrat|trust)\b/,
+    EQ18: /\b(coverage|rubric)\b/,
+    EQ19: /\b(error bars?|uncertainty|confidence interval|statistical)\b/,
+    EQ20: /\b(comparable|comparability|across papers|protocol)\b/,
+  };
+
+  if (rubric.id === "EQ05" && !pairwise) {
+    return {
+      applicability: "not_applicable",
+      reason: "Order sensitivity applies to pairwise or comparative judgments.",
+    };
+  }
+  if (requiredByKeyword[rubric.id]?.test(q)) {
+    return {
+      applicability: "required",
+      reason: `Query terms activate ${rubric.id}.`,
+    };
+  }
+  if (
+    profile.intent === "evaluator_selection" &&
+    ["EQ02", "EQ03", "EQ07", "EQ09", "EQ12"].includes(rubric.id)
+  ) {
+    return {
+      applicability: "required",
+      reason: "Evaluator selection requires metric, failure, ground-truth, and transfer evidence.",
+    };
+  }
+  if (profile.intent === "metric_selection" && rubric.id === "EQ02") {
+    return {
+      applicability: "required",
+      reason: "Metric-selection queries require EQ02.",
+    };
+  }
+  if (profile.intent === "failure_detection" && rubric.id === "EQ03") {
+    return {
+      applicability: "required",
+      reason: "Failure-detection queries require EQ03.",
+    };
+  }
+  if (profile.intent === "evaluator_selection" && ["EQ16", "EQ19"].includes(rubric.id)) {
+    return {
+      applicability: "supporting",
+      reason: "Evaluator selection benefits from uncertainty evidence.",
+    };
+  }
+  if (intentHit) {
+    return { applicability: "supporting", reason: `Intent ${profile.intent} supports ${rubric.id}.` };
+  }
+  return {
+    applicability: "not_applicable",
+    reason: `Intent ${profile.intent} does not activate ${rubric.id}.`,
+  };
+}
+
+export async function selectApplicableRubrics(
+  profile: QueryProfile,
+  query: string,
+  options?: {
+    mode?: "dynamic" | "all";
+    tracer?: QueryTracer;
+    budget?: BudgetState;
+  },
+): Promise<SelectedCriterion[]> {
+  const t0 = Date.now();
+  const registry = loadRegistry();
+  if (options?.mode === "all") {
+    const selected = registry.map((rubric) => ({
+      id: rubric.id,
+      applicability: "required" as const,
+      reason: "Static configuration uses all 20 registry questions.",
+      question: rubric.question,
+      evidence_requirements: rubric.evidence_requirements,
+    }));
+    await options.tracer?.stage({
+      stage: "rubric_selection",
+      moduleName: "rubricSelector",
+      inputSummary: profile.intent,
+      decision: "selected all 20 criteria",
+      output: selected,
+      latencyMs: Date.now() - t0,
+    });
+    return selected;
+  }
+
+  const llm = await completeJson<{
+    criteria?: Array<{ id: string; applicability: CriterionApplicability; reason?: string }>;
+  }>({
+    stage: "rubric_selection",
+    tracer: options?.tracer,
+    budget: options?.budget,
+    system: [
+      "Select evaluation rubric criteria for the query profile.",
+      "Return JSON {criteria:[{id, applicability, reason}]}.",
+      "applicability is required, supporting, or not_applicable.",
+      "Mark a criterion required when missing it would hide an important evaluation consideration.",
+    ].join(" "),
+    user: JSON.stringify({ profile, query, registry }),
+  });
+
+  const byId = new Map(
+    (llm?.criteria ?? []).map((row) => [row.id, row] as const),
+  );
+  const selected = registry.map((rubric) => {
+    const llmRow = byId.get(rubric.id);
+    const heuristic = heuristicApplicability(rubric, profile, query);
+    const applicability =
+      llmRow?.applicability === "required" ||
+      llmRow?.applicability === "supporting" ||
+      llmRow?.applicability === "not_applicable"
+        ? llmRow.applicability
+        : heuristic.applicability;
+    return {
+      id: rubric.id,
+      applicability,
+      reason: llmRow?.reason || heuristic.reason,
+      question: rubric.question,
+      evidence_requirements: rubric.evidence_requirements,
+    };
+  });
+
+  // Failure-detection queries must keep EQ03; missing it is a selector failure.
+  if (
+    (profile.intent === "failure_detection" || /hallucination|false negative|precision/i.test(query)) &&
+    selected.find((row) => row.id === "EQ03")?.applicability === "not_applicable"
+  ) {
+    const eq03 = selected.find((row) => row.id === "EQ03");
+    if (eq03) {
+      eq03.applicability = "required";
+      eq03.reason = "Failure-detection queries require EQ03.";
+    }
+  }
+
+  await options?.tracer?.stage({
+    stage: "rubric_selection",
+    moduleName: "rubricSelector",
+    inputSummary: `${profile.intent} | ${query}`,
+    decision: selected
+      .filter((row) => row.applicability !== "not_applicable")
+      .map((row) => `${row.id}:${row.applicability}`)
+      .join(", "),
+    output: selected,
+    latencyMs: Date.now() - t0,
+  });
+  return selected;
+}
+
+export function freezeCriteria(selected: SelectedCriterion[]): SelectedCriterion[] {
+  return selected.map((row) => ({ ...row }));
+}
