@@ -657,6 +657,12 @@ code {
   font-size: 1.02rem;
 }
 
+.chat-cite-link {
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
 .chat-citations {
   margin-top: 1.5rem;
 }
