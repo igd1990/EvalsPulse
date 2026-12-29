@@ -5,6 +5,11 @@ import { tokenize } from "@/lib/kb/tokens";
 import type { EvidenceHit } from "@/lib/kb/retrieve";
 import type { ArxivCandidate } from "@/lib/kb/arxiv-search";
 import type { ArxivPaperPayload } from "@/lib/kb/arxiv-fetch";
+import {
+  extractionNotesIndicateAr5iv,
+  gateScientificSections,
+  textContainsCatalogueMarkers,
+} from "@/lib/kb/arxiv-extract";
 
 export const CACHE_TAG = "research-cache";
 
@@ -72,73 +77,9 @@ export async function searchPaperCache(query: string, limit = 8): Promise<Eviden
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-const PREFERRED_SECTION =
-  /\b(method|methods|experiment|experiments|result|results|evaluation|table|analysis|finding|findings)\b/i;
+import { selectCandidatePassages, type PassageSelection } from "@/lib/kb/paper-passages";
 
-export type PassageSelection = {
-  hits: EvidenceHit[];
-  availableSections: string[];
-  extractedSections: string[];
-  selectedSections: string[];
-  truncated: boolean;
-  fetchResult: "abstract" | "html" | "unavailable";
-};
-
-export function selectCandidatePassages(
-  candidate: ArxivCandidate,
-  payload?: ArxivPaperPayload,
-): PassageSelection {
-  const availableSections = payload?.sections?.map((section) => section.sectionPath) ?? [];
-  const ranked = [...(payload?.sections ?? [])].sort((left, right) => {
-    const leftScore = PREFERRED_SECTION.test(left.sectionPath) ? 1 : 0;
-    const rightScore = PREFERRED_SECTION.test(right.sectionPath) ? 1 : 0;
-    return rightScore - leftScore;
-  });
-  const chosen = ranked.slice(0, 4);
-  const passages: Array<{ sectionPath: string; text: string; truncated: boolean }> = [];
-  if (candidate.abstract) {
-    passages.push({ sectionPath: "abstract", text: candidate.abstract, truncated: false });
-  }
-  if (chosen.length) {
-    for (const section of chosen) {
-      passages.push({
-        sectionPath: section.sectionPath,
-        text: section.text.slice(0, 1800),
-        truncated: section.text.length > 1800,
-      });
-    }
-  } else if (payload?.fullText) {
-    passages.push({
-      sectionPath: "full_text",
-      text: payload.fullText.slice(0, 1800),
-      truncated: payload.fullText.length > 1800,
-    });
-  }
-  const hits = passages.map((passage, index) => ({
-    chunkId: `live:${candidate.arxivId}:${index}`,
-    documentId: `live:${candidate.arxivId}`,
-    chunkIndex: index,
-    sectionPath: passage.sectionPath,
-    text: passage.text,
-    score: 80 - index,
-    lexicalScore: 10 - index,
-    vectorScore: 0,
-    title: candidate.title,
-    arxivId: candidate.arxivId,
-    primaryUrl: candidate.primaryUrl,
-    year: candidate.publishedAt ? candidate.publishedAt.getUTCFullYear() : null,
-    paperVersion: candidate.version,
-    citationKey: `arXiv:${candidate.arxivId}#${passage.sectionPath}-${index}`,
-  }));
-  return {
-    hits,
-    availableSections,
-    extractedSections: chosen.map((section) => section.sectionPath),
-    selectedSections: passages.map((passage) => passage.sectionPath),
-    truncated: passages.some((passage) => passage.truncated),
-    fetchResult: payload?.sections?.length ? "html" : candidate.abstract ? "abstract" : "unavailable",
-  };
-}
+export { selectCandidatePassages, type PassageSelection };
 
 export function hitsFromCandidate(
   candidate: ArxivCandidate,
@@ -147,20 +88,45 @@ export function hitsFromCandidate(
   return selectCandidatePassages(candidate, payload).hits;
 }
 
+async function storedChunksHaveCatalogueMarkers(documentId: string): Promise<boolean> {
+  const chunks = await prisma.documentChunk.findMany({
+    where: { documentId },
+    select: { text: true, sectionPath: true },
+    take: 32,
+  });
+  return chunks.some(
+    (chunk) =>
+      textContainsCatalogueMarkers(chunk.text) ||
+      (chunk.sectionPath ? textContainsCatalogueMarkers(chunk.sectionPath) : false),
+  );
+}
+
 async function persistPaper(paper: PendingPaper): Promise<void> {
   const candidate = paper.candidate;
   const payload = paper.payload;
-  const canStoreFullText = candidate.sourcePermission === "open" && Boolean(payload?.fullText);
+  const gatedSections = payload?.sections?.length
+    ? gateScientificSections([...payload.sections])
+    : [];
+  const hasScientificFullText =
+    Boolean(payload?.fullText) &&
+    gatedSections.length > 0 &&
+    payload?.fetchResult !== "abstract" &&
+    payload?.contentLevel !== "abstract_only";
+  const canStoreFullText =
+    candidate.sourcePermission === "open" && hasScientificFullText;
   const abstract = payload?.abstract || candidate.abstract;
   const fullText = canStoreFullText ? payload?.fullText ?? null : null;
-  const sections = canStoreFullText ? payload?.sections ?? [] : [];
+  const sections = canStoreFullText ? gatedSections : [];
   const externalKey = `arxiv:${candidate.arxivId}`;
   const existing = await prisma.researchDocument.findUnique({
     where: { externalKey },
-    select: { id: true, tagsJson: true, contentLevel: true },
+    select: { id: true, tagsJson: true, contentLevel: true, extractionNotes: true },
   });
   if (existing && !existing.tagsJson.includes(CACHE_TAG) && existing.contentLevel === "full_text") {
-    return;
+    const staleSeed =
+      (await storedChunksHaveCatalogueMarkers(existing.id)) ||
+      extractionNotesIndicateAr5iv(existing.extractionNotes);
+    if (!staleSeed) return;
   }
 
   const sectionChunks =
@@ -184,7 +150,7 @@ async function persistPaper(paper: PendingPaper): Promise<void> {
     year: candidate.publishedAt ? candidate.publishedAt.getUTCFullYear() : null,
     primaryUrl: candidate.primaryUrl,
     pdfUrl: payload?.pdfUrl ?? `https://arxiv.org/pdf/${candidate.arxivId}.pdf`,
-    htmlUrl: payload?.htmlUrl ?? `https://ar5iv.labs.arxiv.org/html/${candidate.arxivId}`,
+    htmlUrl: payload?.htmlUrl ?? `https://arxiv.org/html/${candidate.arxivId}`,
     sourceKind: "arxiv",
     sourcePermission: candidate.sourcePermission,
     contentLevel: fullText ? payload?.contentLevel ?? "partial" : "abstract_only",

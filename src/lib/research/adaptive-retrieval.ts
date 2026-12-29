@@ -251,6 +251,7 @@ export async function runAdaptiveRetrieval(input: {
           selectedSections: selection.selectedSections,
           truncated: selection.truncated,
           passages: passages.map((hit) => hit.chunkId),
+          ...(payload?.extractionTrace ? { extraction: payload.extractionTrace } : {}),
         },
         latencyMs: Date.now() - fetchStarted,
       });

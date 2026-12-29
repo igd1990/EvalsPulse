@@ -29,6 +29,7 @@
     "check:sufficiency": "tsx scripts/sufficiency-check.ts",
     "check:p0": "tsx scripts/p0-check.ts",
     "check:trace": "tsx scripts/trace-check.ts",
+    "check:arxiv-extraction": "tsx scripts/arxiv-extraction-check.ts",
     "metrics:research": "tsx scripts/research-metrics.ts",
     "feedback:export": "tsx scripts/export-researcher-feedback.ts",
     "postinstall": "prisma generate"
@@ -39,6 +40,7 @@
     "dotenv": "^18.0.10",
     "next": "^16.4.6",
     "openai": "^7.65.0",
+    "pdf-parse": "^1.1.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "rss-parser": "^3.13.0"
