@@ -6,9 +6,9 @@ import {
   type ArxivCandidate,
 } from "@/lib/kb/arxiv-search";
 import {
-  hitsFromCandidate,
   queuePaperCache,
   searchPaperCache,
+  selectCandidatePassages,
 } from "@/lib/kb/paper-cache";
 import { extractEvidence, mergeAndDeduplicate } from "@/lib/research/evidence-extractor";
 import { applySufficiency } from "@/lib/research/evidence-sufficiency";
@@ -16,6 +16,7 @@ import { detectRequiredGaps } from "@/lib/research/gap-detector";
 import { rankCandidates } from "@/lib/research/paper-ranker";
 import { queryDomain } from "@/lib/research/evidence-sufficiency";
 import {
+  diffEvidenceIds,
   evidenceImproved,
   formatEvidenceGain,
   measureEvidence,
@@ -118,7 +119,7 @@ export async function runAdaptiveRetrieval(input: {
     output: cached.map((hit) => hit.citationKey),
     latencyMs: Date.now() - cacheStarted,
   });
-  let priorGain = measureEvidence(matrix, hits);
+  let priorGain = measureEvidence(matrix, hits, input.query);
   if (cached.length > 0) {
     hits = mergeHits(hits, cached);
     const next = await reassess({
@@ -133,7 +134,7 @@ export async function runAdaptiveRetrieval(input: {
     evidence = next.evidence;
     matrix = next.matrix;
     gaps = next.gaps;
-    const cacheGain = measureEvidence(matrix, hits);
+    const cacheGain = measureEvidence(matrix, hits, input.query);
     await input.tracer?.stage({
       stage: "evidence_gain",
       moduleName: "evidenceGain",
@@ -174,7 +175,7 @@ export async function runAdaptiveRetrieval(input: {
         moduleName: "arxivSearch",
         inputSummary: searchQuery,
         decision: `${candidates.length} new candidates`,
-        output: candidates.map((candidate) => candidate.arxivId),
+        output: { searchExpression: searchQuery, candidates: candidates.map((candidate) => candidate.arxivId) },
         latencyMs: Date.now() - searchStarted,
       });
     }
@@ -189,13 +190,31 @@ export async function runAdaptiveRetrieval(input: {
         .slice(0, 3)
         .map((candidate) => `${candidate.arxivId}:${candidate.score.toFixed(2)}`)
         .join(", ") || "no candidates",
-      output: ranked.slice(0, 5),
+      output: ranked.slice(0, 8).map((candidate) => ({
+        arxivId: candidate.arxivId,
+        version: candidate.version,
+        score: candidate.score,
+        relevance: candidate.relevance,
+        gapCoverage: candidate.gapCoverage,
+        domainFit: candidate.domainFit,
+        novelty: candidate.novelty,
+      })),
       latencyMs: Date.now() - rankStarted,
     });
 
+    let stopReason = "candidates exhausted";
     for (const candidate of ranked.slice(0, 3)) {
-      if (deadlineAt - Date.now() < 4000 || gaps.length === 0) break;
+      if (deadlineAt - Date.now() < 4000) {
+        stopReason = "budget exhausted";
+        break;
+      }
+      if (gaps.length === 0) {
+        stopReason = "sufficient evidence";
+        break;
+      }
       const fetchStarted = Date.now();
+      const beforeIds = hits.map((hit) => hit.chunkId);
+      const beforeStatus = matrix.rows.map((row) => `${row.criterionId}:${row.status}`);
       let payload;
       try {
         payload = await fetchArxivPaper(candidate.arxivId, {
@@ -207,13 +226,14 @@ export async function runAdaptiveRetrieval(input: {
           moduleName: "arxivFetch",
           inputSummary: candidate.arxivId,
           decision: err instanceof Error ? err.message : String(err),
-          output: { arxivId: candidate.arxivId },
+          output: { arxivId: candidate.arxivId, fetchResult: "unavailable", stopReason: "fetch failure" },
           latencyMs: Date.now() - fetchStarted,
           status: "error",
         });
         payload = undefined;
       }
-      const passages = hitsFromCandidate(candidate, payload);
+      const selection = selectCandidatePassages(candidate, payload);
+      const passages = selection.hits;
       hits = mergeHits(hits, passages);
       stats.papersFetched.push(candidate.arxivId);
       queuePaperCache({ candidate, payload });
@@ -222,7 +242,16 @@ export async function runAdaptiveRetrieval(input: {
         moduleName: "arxivFetch",
         inputSummary: candidate.arxivId,
         decision: `${passages.length} passages; permission=${candidate.sourcePermission}`,
-        output: { arxivId: candidate.arxivId, passages: passages.length },
+        output: {
+          arxivId: candidate.arxivId,
+          version: candidate.version,
+          fetchResult: selection.fetchResult,
+          availableSections: selection.availableSections,
+          extractedSections: selection.extractedSections,
+          selectedSections: selection.selectedSections,
+          truncated: selection.truncated,
+          passages: passages.map((hit) => hit.chunkId),
+        },
         latencyMs: Date.now() - fetchStarted,
       });
       const next = await reassess({
@@ -237,19 +266,38 @@ export async function runAdaptiveRetrieval(input: {
       evidence = next.evidence;
       matrix = next.matrix;
       gaps = next.gaps;
-      const fetchGain = measureEvidence(matrix, hits);
+      const fetchGain = measureEvidence(matrix, hits, input.query);
       const improved = evidenceImproved(priorGain, fetchGain);
       await input.tracer?.stage({
-        stage: "evidence_gain",
+        stage: "evidence_diff",
         moduleName: "evidenceGain",
         inputSummary: candidate.arxivId,
         decision: formatEvidenceGain(priorGain, fetchGain),
-        output: { before: priorGain, after: fetchGain, improved },
+        output: {
+          ...diffEvidenceIds(beforeIds, hits.map((hit) => hit.chunkId)),
+          sufficiencyIds: matrix.rows.flatMap((row) => row.evidence.map((item) => item.chunkId)),
+          previousStatus: beforeStatus,
+          nextStatus: matrix.rows.map((row) => `${row.criterionId}:${row.status}`),
+          before: priorGain,
+          after: fetchGain,
+          improved,
+        },
         latencyMs: 0,
       });
       priorGain = fetchGain;
-      if (!improved) break;
+      if (!improved) {
+        stopReason = "no gain";
+        break;
+      }
     }
+    await input.tracer?.stage({
+      stage: "retrieval_stop",
+      moduleName: "adaptiveRetrieval",
+      inputSummary: searchQuery,
+      decision: stopReason,
+      output: { stopReason, fetched: stats.papersFetched },
+      latencyMs: 0,
+    });
   }
 
   stats.gapsAfterExternal = gaps.map((gap) => gap.id);

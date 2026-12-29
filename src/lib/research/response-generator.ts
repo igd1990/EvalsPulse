@@ -76,6 +76,11 @@ export async function synthesizeAnswer(input: {
       "If a required criterion is missing or partial, say that retrieval did not establish the claim for this query.",
       "Distinguish general evaluation evidence from evidence that applies to the query domain.",
     ].join(" "),
+    context: {
+      evidenceIds: input.hits.slice(0, 12).map((hit) => hit.chunkId),
+      excerptChars: input.hits.slice(0, 12).map((hit) => Math.min(hit.text.length, 1800)),
+      truncated: input.hits.length > 12 || input.hits.some((hit) => hit.text.length > 1800),
+    },
     user: [
       `Question: ${input.query}`,
       `Profile: ${JSON.stringify(input.profile)}`,

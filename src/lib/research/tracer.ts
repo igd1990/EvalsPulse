@@ -19,9 +19,48 @@ export type TraceCallInput = {
   latencyMs: number;
   promptTokens?: number | null;
   completionTokens?: number | null;
+  promptVersion?: string | null;
+  estimatedCostUsd?: number | null;
+  retryCount?: number | null;
   status?: string;
   error?: string | null;
 };
+
+const SPAN_NAMES: Record<string, string> = {
+  follow_up_resolution: "query.resolve_context",
+  query_analysis: "query.analyze",
+  rubric_selection: "rubric.select",
+  query_planning: "search.plan",
+  search_execute: "search.execute",
+  candidate_ranking: "candidate.rank",
+  selective_fetch: "paper.fetch",
+  evidence_extraction: "passage.select",
+  evidence_matrix: "evidence.assess",
+  evidence_sufficiency: "sufficiency.check",
+  evidence_diff: "evidence.diff",
+  synthesis: "answer.generate",
+  claim_extract: "claim.extract",
+  verification: "answer.verify",
+  claim_verify: "claim.verify",
+  revision: "answer.revise",
+  claim_reverify: "claim.reverify",
+  claim_lifecycle: "answer.finalize",
+  verification_gate: "unsupported_claim.audit",
+};
+
+async function exportSpans(spans: Array<Record<string, unknown>>): Promise<void> {
+  const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
+  if (!endpoint || spans.length === 0) return;
+  try {
+    await fetch(endpoint.replace(/\/$/, "") + "/v1/traces", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans }] }] }),
+    });
+  } catch (err) {
+    console.error("Failed to export research spans", err);
+  }
+}
 
 export type TraceStageInput = {
   stage: string;
@@ -44,6 +83,8 @@ export class QueryTracer {
   private retrievalMode = "";
   private stages: ReadableStage[] = [];
   private calls: ReadableCall[] = [];
+  private rootSpanId = `span_${Math.random().toString(36).slice(2, 10)}`;
+  private spanCount = 0;
 
   constructor(sessionId: string, persist: boolean) {
     this.sessionId = sessionId;
@@ -93,12 +134,17 @@ export class QueryTracer {
   }
 
   async stage(input: TraceStageInput): Promise<void> {
+    this.spanCount += 1;
+    const spanId = `${this.rootSpanId}_${this.spanCount}`;
     this.stages.push({
       stage: input.stage,
       decision: input.decision,
       latencyMs: input.latencyMs,
       status: input.status ?? "ok",
       output: input.output,
+      spanId,
+      parentSpanId: this.rootSpanId,
+      spanName: SPAN_NAMES[input.stage] ?? input.stage,
     });
     if (!this.persist || !this.traceId) return;
     this.ordinal += 1;
@@ -110,7 +156,12 @@ export class QueryTracer {
         moduleName: input.moduleName,
         inputSummary: this.storeText ? input.inputSummary.slice(0, 2000) : REDACTED,
         decision: input.decision.slice(0, 2000),
-        outputJson: JSON.stringify(input.output ?? {}),
+        outputJson: JSON.stringify({
+        spanId,
+        parentSpanId: this.rootSpanId,
+        spanName: SPAN_NAMES[input.stage] ?? input.stage,
+        detail: input.output ?? {},
+      }),
         latencyMs: input.latencyMs,
         status: input.status ?? "ok",
       },
@@ -125,6 +176,11 @@ export class QueryTracer {
       latencyMs: input.latencyMs,
       status: input.status ?? "ok",
       error: input.error ?? null,
+      promptTokens: input.promptTokens ?? null,
+      completionTokens: input.completionTokens ?? null,
+      promptVersion: input.promptVersion ?? null,
+      estimatedCostUsd: input.estimatedCostUsd ?? null,
+      retryCount: input.retryCount ?? null,
     });
     if (!this.persist || !this.traceId) return;
     await prisma.chatTraceCall.create({
@@ -162,6 +218,14 @@ export class QueryTracer {
   }): Promise<string | null> {
     const gaps = Array.isArray(input.gaps) ? input.gaps.map(String) : [];
     if (this.traceId) {
+      await exportSpans(
+        this.stages.map((stage) => ({
+          traceId: this.traceId,
+          spanId: stage.spanId,
+          parentSpanId: stage.parentSpanId,
+          name: stage.spanName ?? stage.stage,
+        })),
+      );
       try {
         await appendReadableTrace(
           formatReadableTrace({

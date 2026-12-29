@@ -51,6 +51,7 @@ export type SearchQuery = {
   kind: "original" | "criterion" | "gap";
   criterionId?: string;
   text: string;
+  objective?: string;
 };
 
 export type EvidenceRecord = {

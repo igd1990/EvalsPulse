@@ -72,20 +72,49 @@ export async function searchPaperCache(query: string, limit = 8): Promise<Eviden
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-export function hitsFromCandidate(
+const PREFERRED_SECTION =
+  /\b(method|methods|experiment|experiments|result|results|evaluation|table|analysis|finding|findings)\b/i;
+
+export type PassageSelection = {
+  hits: EvidenceHit[];
+  availableSections: string[];
+  extractedSections: string[];
+  selectedSections: string[];
+  truncated: boolean;
+  fetchResult: "abstract" | "html" | "unavailable";
+};
+
+export function selectCandidatePassages(
   candidate: ArxivCandidate,
   payload?: ArxivPaperPayload,
-): EvidenceHit[] {
-  const passages: Array<{ sectionPath: string; text: string }> = [];
-  if (candidate.abstract) passages.push({ sectionPath: "abstract", text: candidate.abstract });
-  if (payload?.sections?.length) {
-    for (const section of payload.sections.slice(0, 4)) {
-      passages.push({ sectionPath: section.sectionPath, text: section.text.slice(0, 1800) });
+): PassageSelection {
+  const availableSections = payload?.sections?.map((section) => section.sectionPath) ?? [];
+  const ranked = [...(payload?.sections ?? [])].sort((left, right) => {
+    const leftScore = PREFERRED_SECTION.test(left.sectionPath) ? 1 : 0;
+    const rightScore = PREFERRED_SECTION.test(right.sectionPath) ? 1 : 0;
+    return rightScore - leftScore;
+  });
+  const chosen = ranked.slice(0, 4);
+  const passages: Array<{ sectionPath: string; text: string; truncated: boolean }> = [];
+  if (candidate.abstract) {
+    passages.push({ sectionPath: "abstract", text: candidate.abstract, truncated: false });
+  }
+  if (chosen.length) {
+    for (const section of chosen) {
+      passages.push({
+        sectionPath: section.sectionPath,
+        text: section.text.slice(0, 1800),
+        truncated: section.text.length > 1800,
+      });
     }
   } else if (payload?.fullText) {
-    passages.push({ sectionPath: "full_text", text: payload.fullText.slice(0, 1800) });
+    passages.push({
+      sectionPath: "full_text",
+      text: payload.fullText.slice(0, 1800),
+      truncated: payload.fullText.length > 1800,
+    });
   }
-  return passages.map((passage, index) => ({
+  const hits = passages.map((passage, index) => ({
     chunkId: `live:${candidate.arxivId}:${index}`,
     documentId: `live:${candidate.arxivId}`,
     chunkIndex: index,
@@ -101,6 +130,21 @@ export function hitsFromCandidate(
     paperVersion: candidate.version,
     citationKey: `arXiv:${candidate.arxivId}#${passage.sectionPath}-${index}`,
   }));
+  return {
+    hits,
+    availableSections,
+    extractedSections: chosen.map((section) => section.sectionPath),
+    selectedSections: passages.map((passage) => passage.sectionPath),
+    truncated: passages.some((passage) => passage.truncated),
+    fetchResult: payload?.sections?.length ? "html" : candidate.abstract ? "abstract" : "unavailable",
+  };
+}
+
+export function hitsFromCandidate(
+  candidate: ArxivCandidate,
+  payload?: ArxivPaperPayload,
+): EvidenceHit[] {
+  return selectCandidatePassages(candidate, payload).hits;
 }
 
 async function persistPaper(paper: PendingPaper): Promise<void> {

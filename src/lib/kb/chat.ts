@@ -14,9 +14,8 @@ import { prisma } from "@/lib/db/prisma";
 import {
   appendTurns,
   ensureSession,
-  isFollowUpQuestion,
   loadHistory,
-  rewriteFollowUp,
+  resolveFollowUp,
   shouldStoreChatQueries,
   type ChatTurn,
 } from "@/lib/chat/session";
@@ -141,8 +140,9 @@ export async function answerWithKb(
     ? await ensureSession(options.sessionId)
     : options.sessionId || "ephemeral";
   const history = persist ? await loadHistory(sessionId) : [];
-  const followUp = isFollowUpQuestion(q);
-  const retrievalQuery = followUp ? rewriteFollowUp(q, history) : q;
+  const resolution = resolveFollowUp(q, history);
+  const followUp = resolution.contextDependency;
+  const retrievalQuery = resolution.rewrittenQuery;
   const retrievalMode = options.retrievalMode ?? "hybrid";
 
   const empty = async (

@@ -7,6 +7,9 @@ export type ReadableStage = {
   latencyMs: number;
   status?: string;
   output?: unknown;
+  spanId?: string;
+  parentSpanId?: string | null;
+  spanName?: string;
 };
 
 export type ReadableCall = {
@@ -16,6 +19,11 @@ export type ReadableCall = {
   latencyMs: number;
   status?: string;
   error?: string | null;
+  promptTokens?: number | null;
+  completionTokens?: number | null;
+  promptVersion?: string | null;
+  estimatedCostUsd?: number | null;
+  retryCount?: number | null;
 };
 
 type CriterionView = {
@@ -46,6 +54,15 @@ type MatrixView = {
 
 const STAGE_TITLES: Record<string, string> = {
   follow_up_rewrite: "Follow-up rewrite",
+  follow_up_resolution: "Follow-up resolution",
+  search_execute: "Search execution",
+  evidence_diff: "Evidence set diff",
+  retrieval_stop: "Retrieval stop",
+  claim_extract: "Claim extraction",
+  claim_verify: "Claim verification",
+  claim_reverify: "Claim re-verification",
+  claim_lifecycle: "Claim lifecycle",
+  llm_context: "LLM context manifest",
   domain_gate: "Domain check",
   query_analysis: "Query analysis",
   clarification: "Clarification",
@@ -93,6 +110,8 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function asCriteria(output: unknown): CriterionView[] {
+  const record = asRecord(output);
+  if (record && Array.isArray(record.criteria)) return asCriteria(record.criteria);
   if (!Array.isArray(output)) return [];
   return output.flatMap((item) => {
     const row = asRecord(item);
@@ -212,7 +231,24 @@ function matrixLines(rows: MatrixView[], kind: "relevance" | "sufficiency"): str
 }
 
 function humanDecision(stage: string, decision: string, output: unknown): string[] {
-  if (stage === "follow_up_rewrite") {
+  if (stage === "follow_up_rewrite" || stage === "follow_up_resolution") {
+    const result = asRecord(output);
+    if (result) {
+      const lines = [
+        `Classification: ${String(result.kind ?? "unknown").replace(/_/g, " ")}`,
+        `Original query: ${String(result.originalQuery ?? "")}`,
+        result.contextDependency ? "Prior context was used." : "Prior context was not used.",
+        `Rewritten query: ${String(result.rewrittenQuery ?? "")}`,
+      ];
+      const rejected = Array.isArray(result.rejectedContext) ? result.rejectedContext : [];
+      for (const item of rejected.slice(0, 4)) {
+        const row = asRecord(item);
+        if (!row) continue;
+        lines.push(`Rejected context: ${String(row.content ?? "").slice(0, 140)}`);
+        if (row.reason) lines.push(`  Why: ${String(row.reason)}`);
+      }
+      return lines;
+    }
     if (decision === "used original query") return ["Used the original question."];
     if (decision.startsWith("rewrote to:")) {
       return [`Rewrote the follow-up as: ${decision.slice("rewrote to:".length).trim()}`];
@@ -261,7 +297,55 @@ function humanDecision(stage: string, decision: string, output: unknown): string
     ];
   }
   if (stage === "query_planning") {
+    const queries = Array.isArray(output) ? output : [];
+    if (queries.length) {
+      return queries.flatMap((item) => {
+        const row = asRecord(item);
+        if (!row) return [];
+        return [
+          `${String(row.id ?? "search")}: ${String(row.text ?? "")}`,
+          row.criterionId ? `  Target rubric: ${String(row.criterionId)}` : "  Target rubric: original question",
+          row.objective ? `  Objective: ${String(row.objective)}` : "",
+        ].filter(Boolean);
+      });
+    }
     return [decision.replace("search queries", "local search queries")];
+  }
+  if (stage === "search_execute") {
+    const result = asRecord(output);
+    if (!result) return [decision];
+    const top = Array.isArray(result.topPassages) ? result.topPassages : [];
+    return [
+      `Search ${String(result.searchId ?? "")}: ${String(result.query ?? "")}`,
+      `Candidates: ${String(result.candidateCount ?? 0)}`,
+      ...top.slice(0, 3).map((item) => {
+        const row = asRecord(item);
+        return row ? `  ${String(row.citationKey ?? row.id)} score ${String(row.score ?? "")}` : "";
+      }).filter(Boolean),
+    ];
+  }
+  if (stage === "evidence_diff") {
+    const result = asRecord(output);
+    if (!result) return [decision];
+    const added = Array.isArray(result.addedIds) ? result.addedIds.length : 0;
+    const removed = Array.isArray(result.removedIds) ? result.removedIds.length : 0;
+    return [
+      decision,
+      `Added passages: ${added}`,
+      `Removed passages: ${removed}`,
+      result.reason ? String(result.reason) : "",
+    ].filter(Boolean);
+  }
+  if (stage === "claim_lifecycle" || stage === "claim_extract" || stage === "claim_verify" || stage === "claim_reverify") {
+    return [decision];
+  }
+  if (stage === "llm_context") {
+    const result = asRecord(output);
+    const ids = result && Array.isArray(result.evidenceIds) ? result.evidenceIds.map(String) : [];
+    return [
+      decision,
+      ids.length ? `Evidence ids: ${ids.slice(0, 8).join(", ")}` : "Evidence ids: none",
+    ];
   }
   if (stage === "evidence_extraction") {
     return [decision.replace("criterion-linked evidence records", "passages were linked to rubric questions")];
@@ -360,7 +444,8 @@ export function formatReadableTrace(input: {
 
   input.stages.forEach((stage, index) => {
     const status = stage.status && stage.status !== "ok" ? ` [${stage.status}]` : "";
-    lines.push(`${index + 1}. ${titleFor(stage.stage)}${status} (${duration(stage.latencyMs)})`);
+    const span = stage.spanName ? ` [${stage.spanName}]` : "";
+    lines.push(`${index + 1}. ${titleFor(stage.stage)}${span}${status} (${duration(stage.latencyMs)})`);
     for (const line of humanDecision(stage.stage, stage.decision, stage.output)) {
       lines.push(`   ${line}`);
     }
@@ -373,8 +458,13 @@ export function formatReadableTrace(input: {
     for (const call of input.calls) {
       const model = call.model ? ` using ${call.model}` : "";
       const error = call.error ? ` Error: ${call.error}` : "";
+      const tokens =
+        call.promptTokens != null || call.completionTokens != null
+          ? ` tokens ${call.promptTokens ?? 0}/${call.completionTokens ?? 0}`
+          : "";
+      const cost = call.estimatedCostUsd != null ? ` cost $${call.estimatedCostUsd.toFixed(4)}` : "";
       lines.push(
-        `   ${call.kind} during ${titleFor(call.stage).toLowerCase()}${model}: ${duration(call.latencyMs)}${error}`,
+        `   ${call.kind} during ${titleFor(call.stage).toLowerCase()}${model}: ${duration(call.latencyMs)}${tokens}${cost}${error}`,
       );
     }
   }
