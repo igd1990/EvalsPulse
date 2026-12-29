@@ -56,6 +56,10 @@ code {
   padding: 2.5rem 0 4rem;
 }
 
+.feed-shell.chat-shell {
+  width: min(1120px, calc(100% - 2rem));
+}
+
 .hero {
   padding: 1.25rem 0 2rem;
   animation: rise 0.7s ease-out both;
@@ -651,6 +655,29 @@ code {
   font-size: 0.82rem;
 }
 
+.chat-summary {
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.chat-summary-label {
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.chat-summary-text {
+  margin: 0;
+  line-height: 1.5;
+  font-size: 1.02rem;
+}
+
 .chat-answer {
   white-space: pre-wrap;
   line-height: 1.55;
@@ -807,6 +834,10 @@ code {
   .feed-shell {
     width: min(100% - 1.25rem, 760px);
     padding-top: 1.5rem;
+  }
+
+  .feed-shell.chat-shell {
+    width: min(100% - 1.25rem, 1120px);
   }
 
   .filter-bar {
