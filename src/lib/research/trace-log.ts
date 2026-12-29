@@ -377,6 +377,35 @@ function humanDecision(stage: string, decision: string, output: unknown): string
     }
     return [`Required gaps: ${decision}`];
   }
+  if (stage === "selective_fetch") {
+    const result = asRecord(output);
+    if (!result) return [decision];
+    const extraction = result.extraction && asRecord(result.extraction) ? asRecord(result.extraction) : null;
+    const lines = [
+      decision,
+      `Fetch result: ${String(result.fetchResult ?? "unknown")}`,
+      result.selectedSections ? `Selected sections: ${(result.selectedSections as string[]).join(", ")}` : "",
+    ].filter(Boolean);
+    if (extraction) {
+      lines.push(`Requested: ${String(extraction.requestedUrl ?? "")}`);
+      lines.push(`Final URL: ${String(extraction.finalUrl ?? "")}`);
+      lines.push(`HTTP: ${String(extraction.httpStatus ?? "")} | Parser: ${String(extraction.parser ?? "")}`);
+      lines.push(`Status: ${String(extraction.status ?? "")} | Chars: ${String(extraction.extractedCharCount ?? "")}`);
+      if (extraction.fallbackReason) lines.push(`Fallback: ${String(extraction.fallbackReason)}`);
+      const rejected = Array.isArray(extraction.metadataSectionsRejected)
+        ? extraction.metadataSectionsRejected
+        : [];
+      if (rejected.length) lines.push(`Rejected metadata: ${rejected.slice(0, 6).join(", ")}`);
+      const scientific = Array.isArray(extraction.scientificSectionsDetected)
+        ? extraction.scientificSectionsDetected
+        : [];
+      if (scientific.length) lines.push(`Scientific sections: ${scientific.slice(0, 8).join(", ")}`);
+      lines.push(
+        `Methods: ${extraction.methodsAvailable ? "yes" : "no"}; Results: ${extraction.resultsAvailable ? "yes" : "no"}; Tables: ${String(extraction.tableCount ?? 0)}`,
+      );
+    }
+    return lines.filter(Boolean);
+  }
   if (stage === "cache_lookup") {
     return [decision === "cache miss" ? "The paper cache had no matching passages." : decision];
   }

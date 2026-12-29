@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { fetchArxivPaper } from "@/lib/kb/arxiv-fetch";
+import { gateScientificSections } from "@/lib/kb/arxiv-extract";
 import { chunkText, hashDocumentBody } from "@/lib/kb/chunker";
 import { SEED_CORPUS, type SeedPaper } from "@/lib/kb/seed-corpus";
 
@@ -37,14 +38,16 @@ export async function ingestSeedPaper(paper: SeedPaper): Promise<KbIngestResult>
     const contentHash = hashDocumentBody(bodyForHash);
     const itemId = await linkFeedItem(payload.arxivId, payload.primaryUrl);
 
-    const sectionChunks =
-      payload.sections.length > 0
-        ? payload.sections.flatMap((section) =>
-            chunkText(section.text, { sectionPath: section.sectionPath }),
-          )
-        : payload.fullText
-          ? chunkText(payload.fullText, { sectionPath: "full_text" })
-          : [];
+    const gatedSections = gateScientificSections([...payload.sections]);
+    const useFullTextChunks =
+      gatedSections.length > 0 &&
+      payload.fetchResult !== "abstract" &&
+      payload.contentLevel !== "abstract_only";
+    const sectionChunks = useFullTextChunks
+      ? gatedSections.flatMap((section) =>
+          chunkText(section.text, { sectionPath: section.sectionPath }),
+        )
+      : [];
     const chunks = [
       ...chunkText(payload.abstract || paper.title, { sectionPath: "abstract" }),
       ...sectionChunks,
@@ -137,7 +140,7 @@ export async function ingestSeedCorpus(options?: {
   const results: KbIngestResult[] = [];
   for (const paper of papers) {
     results.push(await ingestSeedPaper(paper));
-    // Be polite to arXiv / ar5iv
+    // Be polite to arXiv
     await new Promise((r) => setTimeout(r, 1200));
   }
   return results;

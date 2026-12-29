@@ -1,10 +1,16 @@
 import { fetchArxivApi } from "@/lib/sources/arxiv-gate";
 import { permissionFromLicense } from "@/lib/kb/arxiv-search";
+import {
+  type ArxivFetchTrace,
+  type ArxivSection,
+  buildFetchTrace,
+  computeExtractionStatus,
+  extractScientificSectionsFromHtml,
+  extractSectionsFromPlainText,
+  validateHtmlFullText,
+} from "@/lib/kb/arxiv-extract";
 
-export type ArxivSection = {
-  sectionPath: string;
-  text: string;
-};
+export type { ArxivSection, ArxivFetchTrace };
 
 export type ArxivPaperPayload = {
   arxivId: string;
@@ -23,6 +29,8 @@ export type ArxivPaperPayload = {
   extractionNotes: string;
   licenseUrl: string | null;
   sourcePermission: "open" | "restricted" | "unknown";
+  fetchResult: "html" | "pdf" | "abstract" | "unavailable";
+  extractionTrace?: ArxivFetchTrace;
 };
 
 function textBetween(xml: string, tag: string): string {
@@ -43,7 +51,13 @@ function decodeXml(s: string): string {
     .replace(/&#39;/g, "'");
 }
 
-/** Fetch metadata + abstract from arXiv Atom API; optionally try ar5iv HTML body. */
+async function extractPdfText(buffer: Buffer): Promise<string> {
+  const pdfParse = (await import("pdf-parse")).default as (data: Buffer) => Promise<{ text: string }>;
+  const parsed = await pdfParse(buffer);
+  return parsed.text ?? "";
+}
+
+/** Fetch metadata + abstract from arXiv Atom API; optionally arxiv.org HTML or PDF body. */
 export async function fetchArxivPaper(
   arxivId: string,
   options: { preferFullText?: boolean } = {},
@@ -84,40 +98,144 @@ export async function fetchArxivPaper(
     entry.match(/<link[^>]*title="license"[^>]*href="([^"]+)"/i)?.[1] ??
     null;
 
+  const htmlUrl = `https://arxiv.org/html/${id}`;
+  const pdfUrl = `https://arxiv.org/pdf/${id}.pdf`;
+
   let fullText: string | null = null;
   let sections: ArxivSection[] = [];
+  let extractionTrace: ArxivFetchTrace | undefined;
+  let fetchResult: ArxivPaperPayload["fetchResult"] = abstract ? "abstract" : "unavailable";
   let contentLevel: ArxivPaperPayload["contentLevel"] = "abstract_only";
-  let extractionQuality: ArxivPaperPayload["extractionQuality"] = abstract
-    ? "high"
-    : "low";
+  let extractionQuality: ArxivPaperPayload["extractionQuality"] = abstract ? "high" : "low";
   let extractionNotes = "abstract from arXiv Atom API";
 
   if (options.preferFullText) {
+    let fallbackReason: string | null = null;
+    let rejected: string[] = [];
+    let tableCount = 0;
+    const requestedUrl = htmlUrl;
+
     try {
-      const htmlRes = await fetch(`https://ar5iv.labs.arxiv.org/html/${id}`, {
+      const htmlRes = await fetch(requestedUrl, {
         headers: { "User-Agent": "EvalsPulse/0.1 (local; research KB)" },
         redirect: "follow",
       });
-      if (htmlRes.ok) {
-        const html = await htmlRes.text();
-        sections = extractHtmlSections(html);
-        const body = sections.map((section) => section.text).join("\n\n") || stripHtmlToText(html);
-        // Keep a bounded body for SQLite MVP (skip nav/noise; cap size).
-        if (body.length > abstract.length + 400) {
-          fullText = body.slice(0, 120_000);
-          contentLevel = fullText.length >= 8_000 ? "full_text" : "partial";
-          extractionQuality = sections.length > 1 ? "high" : "medium";
-          extractionNotes = sections.length
-            ? "ar5iv HTML section extract + abstract"
-            : "ar5iv HTML text extract + abstract";
-        }
+      const finalUrl = htmlRes.url;
+      const html = htmlRes.ok ? await htmlRes.text() : "";
+
+      if (!htmlRes.ok) {
+        fallbackReason = `arxiv HTML HTTP ${htmlRes.status}`;
+      } else if (!validateHtmlFullText(html, finalUrl)) {
+        fallbackReason = finalUrl.includes("/abs/")
+          ? "redirected to abstract landing page"
+          : "HTML lacked scientific structure or contained catalogue markers";
       } else {
-        extractionNotes += `; ar5iv HTML ${htmlRes.status}`;
+        const extracted = extractScientificSectionsFromHtml(html);
+        sections = extracted.scientific;
+        rejected = extracted.rejected;
+        tableCount = extracted.tableCount;
+        if (sections.length > 0) {
+          fullText = sections.map((section) => section.text).join("\n\n").slice(0, 120_000);
+          const status = computeExtractionStatus(sections, abstract.length);
+          contentLevel =
+            status === "FULL_TEXT_EXTRACTED"
+              ? "full_text"
+              : status === "PARTIAL"
+                ? "partial"
+                : "abstract_only";
+          extractionQuality = sections.length > 2 ? "high" : "medium";
+          extractionNotes = `arxiv.org HTML section extract (${sections.length} sections)`;
+          fetchResult = status !== "ABSTRACT_ONLY" ? "html" : "abstract";
+          extractionTrace = buildFetchTrace({
+            requestedUrl,
+            finalUrl,
+            httpStatus: htmlRes.status,
+            documentType: "html",
+            parser: /ltx_page_content/i.test(html) ? "arxiv-ltx-html" : "arxiv-html",
+            scientific: sections,
+            rejected,
+            tableCount,
+            abstractLength: abstract.length,
+            fallbackReason: null,
+          });
+        } else {
+          fallbackReason = "HTML parsed but no scientific sections remained after gating";
+        }
+      }
+
+      if (!sections.length) {
+        try {
+          const pdfRes = await fetch(pdfUrl, {
+            headers: { "User-Agent": "EvalsPulse/0.1 (local; research KB)" },
+            redirect: "follow",
+          });
+          if (pdfRes.ok) {
+            const buffer = Buffer.from(await pdfRes.arrayBuffer());
+            const pdfText = await extractPdfText(buffer);
+            const pdfExtracted = extractSectionsFromPlainText(pdfText);
+            sections = pdfExtracted.scientific;
+            rejected = [...rejected, ...pdfExtracted.rejected];
+            if (sections.length > 0) {
+              fullText = sections.map((section) => section.text).join("\n\n").slice(0, 120_000);
+              const status = computeExtractionStatus(sections, abstract.length);
+              contentLevel =
+                status === "FULL_TEXT_EXTRACTED"
+                  ? "full_text"
+                  : status === "PARTIAL"
+                    ? "partial"
+                    : "abstract_only";
+              extractionQuality = "medium";
+              extractionNotes = `arxiv PDF text extract (${sections.length} sections)`;
+              fetchResult = status !== "ABSTRACT_ONLY" ? "pdf" : "abstract";
+              extractionTrace = buildFetchTrace({
+                requestedUrl,
+                finalUrl: pdfRes.url,
+                httpStatus: pdfRes.status,
+                documentType: "pdf",
+                parser: "pdf-text",
+                scientific: sections,
+                rejected,
+                tableCount: pdfExtracted.tableCount,
+                abstractLength: abstract.length,
+                fallbackReason,
+              });
+            } else if (!fallbackReason) {
+              fallbackReason = "PDF text did not yield scientific sections";
+            }
+          } else if (!fallbackReason) {
+            fallbackReason = `PDF HTTP ${pdfRes.status}`;
+          }
+        } catch (err) {
+          if (!fallbackReason) {
+            fallbackReason = `PDF fetch failed: ${err instanceof Error ? err.message : String(err)}`;
+          }
+        }
+      }
+
+      if (!sections.length) {
+        fullText = null;
+        contentLevel = "abstract_only";
+        extractionQuality = abstract ? "high" : "low";
+        extractionNotes = fallbackReason
+          ? `abstract only; full text unavailable (${fallbackReason})`
+          : "abstract from arXiv Atom API";
+        fetchResult = abstract ? "abstract" : "unavailable";
+        extractionTrace = buildFetchTrace({
+          requestedUrl,
+          finalUrl: htmlRes.url,
+          httpStatus: htmlRes.status,
+          documentType: "abstract",
+          parser: "atom-api",
+          scientific: [],
+          rejected,
+          tableCount: 0,
+          abstractLength: abstract.length,
+          fallbackReason,
+        });
       }
     } catch (err) {
-      extractionNotes += `; ar5iv fetch failed: ${
-        err instanceof Error ? err.message : String(err)
-      }`;
+      extractionNotes += `; html fetch failed: ${err instanceof Error ? err.message : String(err)}`;
+      fetchResult = abstract ? "abstract" : "unavailable";
     }
   }
 
@@ -129,8 +247,8 @@ export async function fetchArxivPaper(
     publishedAt: publishedRaw ? new Date(publishedRaw) : null,
     version,
     primaryUrl: `https://arxiv.org/abs/${id}`,
-    pdfUrl: `https://arxiv.org/pdf/${id}.pdf`,
-    htmlUrl: `https://ar5iv.labs.arxiv.org/html/${id}`,
+    pdfUrl,
+    htmlUrl,
     fullText,
     sections,
     contentLevel,
@@ -138,58 +256,7 @@ export async function fetchArxivPaper(
     extractionNotes,
     licenseUrl,
     sourcePermission: permissionFromLicense(licenseUrl),
+    fetchResult,
+    extractionTrace,
   };
-}
-
-function extractHtmlSections(html: string): ArxivSection[] {
-  let text = html;
-  text = text.replace(/<script[\s\S]*?<\/script>/gi, " ");
-  text = text.replace(/<style[\s\S]*?<\/style>/gi, " ");
-  const article = text.match(/<article[\s\S]*?<\/article>/i)?.[0] ?? text;
-  const parts = article.split(/<h([1-3])[^>]*>/i);
-  const sections: ArxivSection[] = [];
-  if (parts.length <= 1) {
-    const body = stripHtmlToText(article);
-    return body ? [{ sectionPath: "full_text", text: body.slice(0, 120_000) }] : [];
-  }
-  for (let i = 1; i < parts.length; i += 2) {
-    const chunk = parts[i + 1] ?? "";
-    const headingHtml = chunk.split(/<\/h[1-3]>/i)[0] ?? "";
-    const bodyHtml = chunk.replace(/^[\s\S]*?<\/h[1-3]>/i, "");
-    const heading = stripHtmlToText(headingHtml).replace(/\s+/g, " ").trim();
-    const body = stripHtmlToText(bodyHtml);
-    if (!heading && !body) continue;
-    if (/^(references|acknowledg|appendix|bibliography)/i.test(heading)) continue;
-    sections.push({
-      sectionPath: heading || `section-${sections.length + 1}`,
-      text: body.slice(0, 20_000),
-    });
-  }
-  return sections.filter((section) => section.text.length > 40);
-}
-
-function stripHtmlToText(html: string): string {
-  let text = html;
-  // Drop script/style/nav-ish blocks
-  text = text.replace(/<script[\s\S]*?<\/script>/gi, " ");
-  text = text.replace(/<style[\s\S]*?<\/style>/gi, " ");
-  text = text.replace(/<header[\s\S]*?<\/header>/gi, " ");
-  text = text.replace(/<nav[\s\S]*?<\/nav>/gi, " ");
-  text = text.replace(/<footer[\s\S]*?<\/footer>/gi, " ");
-  // Prefer article if present
-  const article = text.match(/<article[\s\S]*?<\/article>/i)?.[0] ?? text;
-  return article
-    .replace(/<\/(p|div|h[1-6]|li|tr|section)>/gi, "\n\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
 }
