@@ -36,6 +36,7 @@ const profile = (domain: string): QueryProfile => ({
   evaluator: "unspecified",
   evaluation_objective: "evaluation design",
   domain,
+  domains: domain === "general" ? [] : [domain],
   task: "evaluation",
   requires_empirical_evidence: true,
 });

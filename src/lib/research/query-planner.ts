@@ -38,7 +38,7 @@ export function generateSearchQueries(
         hint,
         profile.evaluator !== "unspecified" ? profile.evaluator : "",
         profile.evaluation_objective !== "unspecified" ? profile.evaluation_objective : "",
-        profile.domain !== "general" ? profile.domain : "",
+        ...(profile.domains?.length ? profile.domains : profile.domain !== "general" ? [profile.domain] : []),
         criterion.evidence_requirements.join(" "),
       ]
         .filter(Boolean)

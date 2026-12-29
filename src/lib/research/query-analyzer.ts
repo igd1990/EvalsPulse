@@ -17,19 +17,22 @@ const INTENTS = [
 function heuristicProfile(query: string): QueryProfile {
   const q = query.toLowerCase();
   let intent = "evaluation_design";
-  if (/\b(precision|recall|metric|kappa|agreement|error bars?)\b/.test(q)) {
+  if (/\b(precision|recall|metrics?|kappa|agreement|error bars?)\b/.test(q)) {
     intent = "metric_selection";
   }
-  if (/\b(reliable|reliability|bias|position|order|trust|calibrat)\b/.test(q)) {
+  if (/\b(reliable|reliability|bias|position|order|trust|calibrat|consistent|consistency|repeat(?:ed|ability)?)\b/.test(q)) {
     intent = "evaluator_reliability";
   }
   if (/\b(compare|versus|vs\.?|comparable)\b/.test(q)) intent = "evaluator_comparison";
-  if (/\b(hallucination|failure detection|false positive|false negative)\b/.test(q)) {
+  if (/\b(hallucinations?|failure detection|false positives?|false negatives?)\b/.test(q)) {
     intent = "failure_detection";
   }
   if (/\b(why did|failure analysis|root cause|fail on)\b/.test(q)) intent = "failure_analysis";
   if (/\b(protocol|abstain|aggregat|sample|coverage)\b/.test(q)) intent = "protocol_design";
-  if (/\b(which judge|which evaluator|should i use|gpt-4 as a reliable)\b/.test(q)) {
+  if (
+    /\b(which judge|which evaluator|gpt-4 as a reliable)\b/.test(q) ||
+    (/\bshould i use\b/.test(q) && /\b(judge|evaluator)\b/.test(q))
+  ) {
     intent = "evaluator_selection";
   }
   if (/\bgpt-4\b/.test(q) && /\breliable evaluator\b/.test(q)) {
@@ -48,18 +51,30 @@ function heuristicProfile(query: string): QueryProfile {
       : /\binstruction\b/i.test(query)
         ? "instruction_following"
         : "unspecified",
-    domain: inferNamedDomain(query) ?? "general",
+    domain: primaryDomain(inferNamedDomains(query)),
+    domains: inferNamedDomains(query),
     task: /\bdetect(?:ion|ing|s|ed)?\b/.test(q) ? "failure_detection" : "evaluation",
     requires_empirical_evidence: true,
   };
 }
 
-export function inferNamedDomain(query: string): string | null {
+export function inferNamedDomains(query: string): string[] {
+  const domains: string[] = [];
   if (/\b(health\s*care|healthcare|clinical|clinician|medical|medicine|patients?|hospitals?)\b/i.test(query)) {
-    return "healthcare";
+    domains.push("healthcare");
   }
-  if (/\brag\b/i.test(query)) return "RAG";
-  return null;
+  if (/\b(aerospace|aviation|aircraft|avionics)\b/i.test(query)) domains.push("aerospace");
+  if (/\brag\b/i.test(query)) domains.push("RAG");
+  return domains;
+}
+
+export function primaryDomain(domains: string[]): string {
+  return domains.find((domain) => domain !== "RAG") ?? domains[0] ?? "general";
+}
+
+export function inferNamedDomain(query: string): string | null {
+  const domains = inferNamedDomains(query);
+  return domains.length ? primaryDomain(domains) : null;
 }
 
 function normalizeProfile(raw: Partial<QueryProfile>, fallback: QueryProfile): QueryProfile {
@@ -74,6 +89,12 @@ function normalizeProfile(raw: Partial<QueryProfile>, fallback: QueryProfile): Q
       raw.evaluation_objective || fallback.evaluation_objective,
     ),
     domain: fallback.domain !== "general" ? fallback.domain : String(raw.domain || fallback.domain),
+    domains: fallback.domains.length
+      ? fallback.domains
+      : String(raw.domain || "")
+          .split(/,| and /)
+          .map((domain) => domain.trim())
+          .filter((domain) => domain && domain !== "general" && domain !== "unspecified"),
     task: String(raw.task || fallback.task),
     requires_empirical_evidence:
       typeof raw.requires_empirical_evidence === "boolean"
@@ -105,7 +126,7 @@ export async function analyzeQuery(
     stage: "query_analysis",
     moduleName: "queryAnalyzer",
     inputSummary: query,
-    decision: `intent=${profile.intent}; domain=${profile.domain}; objective=${profile.evaluation_objective}`,
+    decision: `intent=${profile.intent}; domain=${profile.domains.join("+") || profile.domain}; objective=${profile.evaluation_objective}`,
     output: profile,
     latencyMs: Date.now() - t0,
   });

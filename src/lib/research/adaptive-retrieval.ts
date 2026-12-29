@@ -15,6 +15,11 @@ import { applySufficiency } from "@/lib/research/evidence-sufficiency";
 import { detectRequiredGaps } from "@/lib/research/gap-detector";
 import { rankCandidates } from "@/lib/research/paper-ranker";
 import { queryDomain } from "@/lib/research/evidence-sufficiency";
+import {
+  evidenceImproved,
+  formatEvidenceGain,
+  measureEvidence,
+} from "@/lib/research/evidence-gain";
 import type {
   AdaptiveRetrievalStats,
   EvidenceMatrix,
@@ -113,6 +118,7 @@ export async function runAdaptiveRetrieval(input: {
     output: cached.map((hit) => hit.citationKey),
     latencyMs: Date.now() - cacheStarted,
   });
+  let priorGain = measureEvidence(matrix, hits);
   if (cached.length > 0) {
     hits = mergeHits(hits, cached);
     const next = await reassess({
@@ -127,6 +133,16 @@ export async function runAdaptiveRetrieval(input: {
     evidence = next.evidence;
     matrix = next.matrix;
     gaps = next.gaps;
+    const cacheGain = measureEvidence(matrix, hits);
+    await input.tracer?.stage({
+      stage: "evidence_gain",
+      moduleName: "evidenceGain",
+      inputSummary: "paper cache",
+      decision: formatEvidenceGain(priorGain, cacheGain),
+      output: { before: priorGain, after: cacheGain, improved: evidenceImproved(priorGain, cacheGain) },
+      latencyMs: 0,
+    });
+    priorGain = cacheGain;
   }
 
   if (gaps.length > 0 && input.liveArxiv && Date.now() < deadlineAt) {
@@ -221,6 +237,18 @@ export async function runAdaptiveRetrieval(input: {
       evidence = next.evidence;
       matrix = next.matrix;
       gaps = next.gaps;
+      const fetchGain = measureEvidence(matrix, hits);
+      const improved = evidenceImproved(priorGain, fetchGain);
+      await input.tracer?.stage({
+        stage: "evidence_gain",
+        moduleName: "evidenceGain",
+        inputSummary: candidate.arxivId,
+        decision: formatEvidenceGain(priorGain, fetchGain),
+        output: { before: priorGain, after: fetchGain, improved },
+        latencyMs: 0,
+      });
+      priorGain = fetchGain;
+      if (!improved) break;
     }
   }
 

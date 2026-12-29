@@ -31,6 +31,7 @@ export type QueryProfile = {
   evaluator: string;
   evaluation_objective: string;
   domain: string;
+  domains: string[];
   task: string;
   requires_empirical_evidence: boolean;
 };
