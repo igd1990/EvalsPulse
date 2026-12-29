@@ -22,7 +22,7 @@ function formatMatrix(matrix: EvidenceMatrix): string {
   return matrix.rows
     .map(
       (row) =>
-        `${row.criterionId} [${row.applicability}/${row.status}]: ${row.question} — ${row.notes}`,
+        `${row.criterionId} [${row.applicability}/${row.status}/${row.contextFit ?? "unspecified"}]: ${row.question} — ${row.notes}${row.missingEvidence ? ` Missing: ${row.missingEvidence}` : ""}`,
     )
     .join("\n");
 }
@@ -73,7 +73,8 @@ export async function synthesizeAnswer(input: {
       "Each factual claim should cite the supporting snippet as [n].",
       "Explain metric rationale, evaluator failure modes, transfer limitations, and practitioner validation steps when those criteria are in scope.",
       "Disclose unresolved gaps and conflicts. Do not invent evidence.",
-      "If a required criterion is missing, say that retrieval did not establish the claim.",
+      "If a required criterion is missing or partial, say that retrieval did not establish the claim for this query.",
+      "Distinguish general evaluation evidence from evidence that applies to the query domain.",
     ].join(" "),
     user: [
       `Question: ${input.query}`,

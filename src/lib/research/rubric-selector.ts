@@ -58,6 +58,15 @@ function heuristicApplicability(
       reason: "Evaluator selection requires metric, failure, ground-truth, and transfer evidence.",
     };
   }
+  if (
+    profile.intent === "evaluation_design" &&
+    ["EQ01", "EQ02", "EQ08", "EQ09", "EQ12", "EQ13", "EQ18"].includes(rubric.id)
+  ) {
+    return {
+      applicability: "required",
+      reason: "Evaluation-design queries require objective, metrics, ground truth, transfer, cases, and coverage.",
+    };
+  }
   if (profile.intent === "metric_selection" && rubric.id === "EQ02") {
     return {
       applicability: "required",
@@ -137,11 +146,13 @@ export async function selectApplicableRubrics(
     const llmRow = byId.get(rubric.id);
     const heuristic = heuristicApplicability(rubric, profile, query);
     const applicability =
-      llmRow?.applicability === "required" ||
-      llmRow?.applicability === "supporting" ||
-      llmRow?.applicability === "not_applicable"
-        ? llmRow.applicability
-        : heuristic.applicability;
+      heuristic.applicability === "required"
+        ? "required"
+        : llmRow?.applicability === "required" ||
+            llmRow?.applicability === "supporting" ||
+            llmRow?.applicability === "not_applicable"
+          ? llmRow.applicability
+          : heuristic.applicability;
     return {
       id: rubric.id,
       applicability,

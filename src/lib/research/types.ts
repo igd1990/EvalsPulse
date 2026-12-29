@@ -73,6 +73,10 @@ export type MatrixStatus =
   | "conflicting"
   | "not_applicable";
 
+export type EvidenceScope = "general" | "adjacent" | "target-domain" | "none";
+
+export type ContextFit = "direct" | "indirect" | "none";
+
 export type MatrixRow = {
   criterionId: string;
   question: string;
@@ -80,6 +84,9 @@ export type MatrixRow = {
   status: MatrixStatus;
   evidence: EvidenceRecord[];
   notes: string;
+  evidenceScope: EvidenceScope;
+  contextFit: ContextFit;
+  missingEvidence: string | null;
 };
 
 export type EvidenceMatrix = {
@@ -104,4 +111,16 @@ export type ResearchBudgets = {
   maxRevisions: number;
   latencyBudgetMs: number;
   tokenBudget: number;
+  externalRetrievalBudgetMs: number;
+};
+
+export type AdaptiveRetrievalStats = {
+  fallbackInvoked: boolean;
+  cacheSearched: boolean;
+  cacheHit: boolean;
+  liveSearch: boolean;
+  papersFetched: string[];
+  gapsBeforeExternal: string[];
+  gapsAfterExternal: string[];
+  externalMs: number;
 };

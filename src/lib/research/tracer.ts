@@ -1,5 +1,11 @@
 import { prisma } from "@/lib/db/prisma";
 import { shouldStoreChatQueries } from "@/lib/chat/session";
+import {
+  appendReadableTrace,
+  formatReadableTrace,
+  type ReadableCall,
+  type ReadableStage,
+} from "@/lib/research/trace-log";
 
 const REDACTED = "[redacted]";
 
@@ -33,6 +39,11 @@ export class QueryTracer {
   private traceId: string | null = null;
   private ordinal = 0;
   private storeText: boolean;
+  private question = "";
+  private pipeline = "";
+  private retrievalMode = "";
+  private stages: ReadableStage[] = [];
+  private calls: ReadableCall[] = [];
 
   constructor(sessionId: string, persist: boolean) {
     this.sessionId = sessionId;
@@ -57,6 +68,9 @@ export class QueryTracer {
     pipeline: string;
     retrievalMode: string;
   }): Promise<string | null> {
+    this.question = this.text(input.question) ?? REDACTED;
+    this.pipeline = input.pipeline;
+    this.retrievalMode = input.retrievalMode;
     if (!this.persist) return null;
     const trace = await prisma.chatTrace.create({
       data: {
@@ -79,6 +93,13 @@ export class QueryTracer {
   }
 
   async stage(input: TraceStageInput): Promise<void> {
+    this.stages.push({
+      stage: input.stage,
+      decision: input.decision,
+      latencyMs: input.latencyMs,
+      status: input.status ?? "ok",
+      output: input.output,
+    });
     if (!this.persist || !this.traceId) return;
     this.ordinal += 1;
     await prisma.chatTraceStage.create({
@@ -97,6 +118,14 @@ export class QueryTracer {
   }
 
   async call(input: TraceCallInput): Promise<void> {
+    this.calls.push({
+      stage: input.stage,
+      kind: input.kind,
+      model: input.model ?? null,
+      latencyMs: input.latencyMs,
+      status: input.status ?? "ok",
+      error: input.error ?? null,
+    });
     if (!this.persist || !this.traceId) return;
     await prisma.chatTraceCall.create({
       data: {
@@ -131,6 +160,29 @@ export class QueryTracer {
     claims?: unknown;
     gaps?: unknown;
   }): Promise<string | null> {
+    const gaps = Array.isArray(input.gaps) ? input.gaps.map(String) : [];
+    if (this.traceId) {
+      try {
+        await appendReadableTrace(
+          formatReadableTrace({
+            id: this.traceId,
+            createdAt: new Date(),
+            question: this.question,
+            pipeline: this.pipeline,
+            retrievalMode: this.retrievalMode,
+            mode: input.mode,
+            model: input.model,
+            retrieveMs: input.retrieveMs,
+            generateMs: input.generateMs,
+            gaps,
+            stages: this.stages,
+            calls: this.calls,
+          }),
+        );
+      } catch (err) {
+        console.error("Failed to write chat trace log", err);
+      }
+    }
     if (!this.persist || !this.traceId) return this.traceId;
     await prisma.chatTrace.update({
       where: { id: this.traceId },

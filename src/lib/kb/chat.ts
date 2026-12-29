@@ -51,6 +51,7 @@ export type ChatAnswer = {
   gaps?: string[];
   retrieveMs?: number;
   generateMs?: number;
+  adaptiveRetrieval?: unknown;
 };
 
 function toCitations(hits: EvidenceHit[]): ChatCitation[] {
@@ -118,6 +119,8 @@ export async function answerWithKb(
     retrievalMode?: RetrievalMode;
     persist?: boolean;
     pipeline?: PipelineId | "research" | "baseline_rag";
+    liveArxiv?: boolean;
+    deferCacheWrite?: boolean;
   } = {},
 ): Promise<ChatAnswer> {
   const pipeline = options.pipeline ?? "F";
@@ -128,6 +131,8 @@ export async function answerWithKb(
       retrievalMode: options.retrievalMode,
       persist: options.persist,
       pipeline: pipeline === "research" ? "F" : (pipeline as PipelineId),
+      liveArxiv: options.liveArxiv,
+      deferCacheWrite: options.deferCacheWrite,
     });
   }
   const q = question.trim();

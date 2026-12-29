@@ -61,7 +61,7 @@ async function runGenerate() {
   const hasKey = Boolean(getLlmConfig());
   const rows = [];
   for (const c of golden.cases) {
-    const result = await answerWithKb(c.question, { persist: false, limit: 8 });
+    const result = await answerWithKb(c.question, { persist: false, limit: 8, liveArxiv: false });
     const cite = citationCheck(result.answer, result.citations);
     const refused = result.mode === "insufficient_evidence";
     const ok = c.expectRefuse ? refused : !refused && result.evidenceCount > 0;

@@ -87,6 +87,7 @@ async function runPipeline(pipeline: PipelineId, limit?: number) {
     const result = await answerWithKb(query.question, {
       persist: false,
       pipeline,
+      liveArxiv: false,
     });
     const latencyMs = Date.now() - t0;
     const selected = Array.isArray(result.selectedCriteria)

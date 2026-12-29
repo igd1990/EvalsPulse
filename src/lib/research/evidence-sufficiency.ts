@@ -1,0 +1,178 @@
+import type {
+  ContextFit,
+  EvidenceMatrix,
+  EvidenceScope,
+  MatrixRow,
+  QueryProfile,
+  SelectedCriterion,
+} from "@/lib/research/types";
+import { completeJson } from "@/lib/research/llm";
+import type { QueryTracer } from "@/lib/research/tracer";
+import type { BudgetState } from "@/lib/research/budgets";
+import { inferNamedDomain } from "@/lib/research/query-analyzer";
+
+const DOMAIN_EVIDENCE: Record<string, RegExp> = {
+  healthcare:
+    /\b(health\s*care|healthcare|clinical (?:evaluation|setting|nlp|llm|trial)|medical (?:evaluation|llm|ai|nlp)|biomedical evaluation)\b/i,
+  RAG: /\b(rag|retrieval[- ]augmented|retrieved context)\b/i,
+};
+
+export function queryDomain(query: string, profile: QueryProfile): string {
+  return inferNamedDomain(`${query} ${profile.evaluation_objective} ${profile.target}`) ??
+    (profile.domain && profile.domain !== "unspecified" ? profile.domain : "general");
+}
+
+function domainPattern(domain: string): RegExp | null {
+  if (!domain || domain === "general") return null;
+  return DOMAIN_EVIDENCE[domain] ?? new RegExp(`\\b${domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+}
+
+export function evidenceStudiesDomain(row: MatrixRow, domain: string): boolean {
+  const pattern = domainPattern(domain);
+  if (!pattern) return true;
+  return row.evidence.some((item) => pattern.test(item.title) || pattern.test(item.excerpt));
+}
+
+function capDomainMismatch(row: MatrixRow, domain: string): MatrixRow {
+  if (row.applicability === "not_applicable" || row.status === "not_applicable") return row;
+  if (!domain || domain === "general") {
+    return {
+      ...row,
+      evidenceScope: row.evidence.length ? "general" : "none",
+      contextFit: row.evidence.length ? "direct" : "none",
+      missingEvidence: row.status === "supported" ? null : row.missingEvidence,
+    };
+  }
+  if (evidenceStudiesDomain(row, domain)) {
+    return {
+      ...row,
+      evidenceScope: "target-domain",
+      contextFit: row.status === "supported" ? "direct" : "indirect",
+      missingEvidence:
+        row.status === "supported"
+          ? null
+          : row.missingEvidence ?? `${domain}-specific evidence for ${row.criterionId}`,
+    };
+  }
+  const status = row.evidence.length === 0 ? "missing" : row.status === "conflicting" ? "conflicting" : "partial";
+  const missingEvidence = `${domain}-specific evidence was not found for ${row.criterionId}: ${row.question}`;
+  return {
+    ...row,
+    status,
+    evidenceScope: row.evidence.length ? "general" : "none",
+    contextFit: row.evidence.length ? "indirect" : "none",
+    missingEvidence,
+    notes: row.notes.includes("Scope is general")
+      ? row.notes
+      : `${row.notes} Scope is general; ${missingEvidence}.`,
+  };
+}
+
+type LlmSufficiency = {
+  criteria?: Array<{
+    id?: string;
+    status?: string;
+    contextFit?: string;
+    evidenceScope?: string;
+    missingEvidence?: string | null;
+    reason?: string | null;
+  }>;
+};
+
+function asStatus(value: string | undefined, fallback: MatrixRow["status"]): MatrixRow["status"] {
+  if (
+    value === "supported" ||
+    value === "partial" ||
+    value === "missing" ||
+    value === "conflicting"
+  ) {
+    return value;
+  }
+  return fallback;
+}
+
+function asFit(value: string | undefined, fallback: ContextFit): ContextFit {
+  if (value === "direct" || value === "indirect" || value === "none") return value;
+  return fallback;
+}
+
+function asScope(value: string | undefined, fallback: EvidenceScope): EvidenceScope {
+  if (value === "general" || value === "adjacent" || value === "target-domain" || value === "none") {
+    return value;
+  }
+  return fallback;
+}
+
+export async function applySufficiency(input: {
+  query: string;
+  profile: QueryProfile;
+  selected: SelectedCriterion[];
+  matrix: EvidenceMatrix;
+  tracer?: QueryTracer;
+  budget?: BudgetState;
+}): Promise<EvidenceMatrix> {
+  const t0 = Date.now();
+  const domain = queryDomain(input.query, input.profile);
+  let rows = input.matrix.rows.map((row) => capDomainMismatch(row, domain));
+
+  const required = rows.filter((row) => row.applicability === "required");
+  const llm = await completeJson<LlmSufficiency>({
+    stage: "evidence_sufficiency",
+    tracer: input.tracer,
+    budget: input.budget,
+    system: [
+      "Judge whether retrieved excerpts answer each rubric criterion for this query.",
+      "supported means the excerpts answer the criterion in the query's domain and task.",
+      "partial means the excerpts are relevant but do not establish the criterion for this query.",
+      "missing means the excerpts do not address the criterion.",
+      "A general evaluation paper does not establish a domain-specific protocol.",
+      "Return JSON {criteria:[{id, status, contextFit, evidenceScope, missingEvidence, reason}]}.",
+      "reason is one sentence saying why the excerpts do or do not establish the criterion for this query.",
+    ].join(" "),
+    user: JSON.stringify({
+      query: input.query,
+      domain,
+      criteria: required.map((row) => ({
+        id: row.criterionId,
+        question: row.question,
+        relevanceStatus: row.status,
+        excerpts: row.evidence.slice(0, 3).map((item) => ({
+          title: item.title,
+          excerpt: item.excerpt.slice(0, 400),
+        })),
+      })),
+    }),
+  });
+
+  if (llm?.criteria?.length) {
+    const byId = new Map(llm.criteria.map((item) => [String(item.id ?? ""), item]));
+    rows = rows.map((row) => {
+      const judged = byId.get(row.criterionId);
+      if (!judged || row.applicability !== "required") return row;
+      return {
+        ...row,
+        status: asStatus(judged.status, row.status),
+        contextFit: asFit(judged.contextFit, row.contextFit),
+        evidenceScope: asScope(judged.evidenceScope, row.evidenceScope),
+        missingEvidence:
+          judged.missingEvidence === undefined ? row.missingEvidence : judged.missingEvidence,
+        notes: judged.reason?.trim() ? judged.reason.trim() : row.notes,
+      };
+    });
+  }
+
+  rows = rows.map((row) => capDomainMismatch(row, domain));
+  const matrix = { rows };
+  await input.tracer?.stage({
+    stage: "evidence_sufficiency",
+    moduleName: "evidenceSufficiency",
+    inputSummary: `${input.query} domain=${domain}`,
+    decision: rows
+      .filter((row) => row.applicability !== "not_applicable")
+      .map((row) => `${row.criterionId}:${row.status}/${row.contextFit}`)
+      .join(", "),
+    output: matrix,
+    latencyMs: Date.now() - t0,
+  });
+  return matrix;
+}
