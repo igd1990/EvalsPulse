@@ -90,8 +90,12 @@ const STOP = new Set([
   "their",
 ]);
 
-export function buildGapSearchQuery(query: string, gapQuestions: string[]): string {
-  const terms = `${query} ${gapQuestions.join(" ")}`
+export function buildGapSearchQuery(
+  query: string,
+  gapQuestions: string[],
+  decompositionTerms: string[] = [],
+): string {
+  const terms = `${query} ${gapQuestions.join(" ")} ${decompositionTerms.join(" ")}`
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, " ")
     .split(/\s+/)

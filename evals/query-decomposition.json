@@ -1,0 +1,173 @@
+{
+  "name": "p0-research-query-decomposition",
+  "version": "2.0",
+  "cases": [
+    {
+      "id": "g-eval",
+      "question": "What is G-Eval?",
+      "expectClarification": false,
+      "expectIntent": "evaluation_design",
+      "expectObjective": "definition",
+      "expectResearchTarget": ["G-Eval"],
+      "expectEvidenceTypes": ["foundational_paper"],
+      "expectEmpirical": false,
+      "expectRequired": [],
+      "forbidRequired": ["EQ08", "EQ12"]
+    },
+    {
+      "id": "aerospace-evals",
+      "question": "What should be the evals for aerospace?",
+      "expectClarification": true,
+      "expectIntent": "evaluation_design",
+      "expectDomains": ["aerospace"],
+      "expectMissingInformation": ["evaluation_target"],
+      "expectSearchExecution": false
+    },
+    {
+      "id": "aerospace-rag-metrics",
+      "question": "What metrics should I use to evaluate an aerospace RAG application?",
+      "expectClarification": false,
+      "expectIntent": "metric_selection",
+      "expectDomains": ["aerospace", "RAG"],
+      "expectApplicationType": ["RAG"],
+      "expectResearchTarget": ["RAG application"],
+      "expectPhenomenon": ["evaluation metric suitability"],
+      "expectEvidenceTypes": ["evaluation_methodology", "domain_specific_benchmark"],
+      "expectRequired": ["EQ02"],
+      "forbidRequired": ["EQ08", "EQ12"]
+    },
+    {
+      "id": "g-eval-consistency",
+      "question": "How consistent is G-Eval across repeated judgments?",
+      "expectClarification": false,
+      "expectIntent": "evaluator_reliability",
+      "expectResearchTarget": ["G-Eval"],
+      "expectPhenomenon": ["repeatability"],
+      "expectIndependentVariables": ["repeated evaluation runs"],
+      "expectDependentVariables": ["judgment consistency", "score variance"],
+      "expectEvidenceTypes": ["repeatability_experiment"],
+      "expectRequired": ["EQ08"]
+    },
+    {
+      "id": "transfer-healthcare-aerospace",
+      "question": "Can G-Eval results transfer across healthcare and aerospace?",
+      "expectClarification": false,
+      "expectDomains": ["healthcare", "aerospace"],
+      "expectResearchTarget": ["G-Eval"],
+      "expectPhenomenon": ["cross-domain transferability"],
+      "expectIndependentVariables": ["application domain"],
+      "expectDependentVariables": ["evaluator performance"],
+      "expectEvidenceTypes": ["cross_domain_validation"],
+      "expectRequired": ["EQ12"]
+    },
+    {
+      "id": "g-eval-evidence",
+      "question": "What evidence supports G-Eval as an evaluation method?",
+      "expectClarification": false,
+      "expectResearchTarget": ["G-Eval"],
+      "expectPhenomenon": ["evaluation validity"],
+      "expectEvidenceTypes": ["empirical_validation", "comparative_experiment"],
+      "expectEmpirical": true
+    },
+    {
+      "id": "in-order-metric",
+      "question": "In order to score a RAG answer, which metric should I use?",
+      "expectClarification": false,
+      "expectApplicationType": ["RAG"],
+      "expectIntent": "metric_selection",
+      "expectResearchTarget": ["RAG answer"],
+      "forbidPhenomena": ["position bias"],
+      "expectRequired": ["EQ02"],
+      "forbidRequired": ["EQ05", "EQ12"],
+      "forbidPrimarySearchCriteria": ["EQ05", "EQ12"]
+    },
+    {
+      "id": "long-context-position",
+      "question": "How can long-context position cause a model to miss relevant evidence?",
+      "expectClarification": false,
+      "expectResearchTarget": ["long-context language model"],
+      "expectPhenomenon": ["context position sensitivity"],
+      "expectIndependentVariables": ["position of relevant evidence"],
+      "expectDependentVariables": ["evidence utilization"],
+      "forbidIntent": "evaluator_reliability",
+      "forbidRequired": ["EQ05", "EQ08"],
+      "forbidPrimarySearchCriteria": ["EQ05", "EQ08"]
+    },
+    {
+      "id": "refuse-trust-human",
+      "question": "When should I refuse to trust an LLM judge and ask a human instead?",
+      "expectClarification": false,
+      "expectResearchTarget": ["LLM judge"],
+      "expectPhenomenon": ["selective evaluation", "human escalation"],
+      "expectEvidenceTypes": ["confidence_calibration_study", "human_escalation_protocol"],
+      "expectRequired": ["EQ16"]
+    },
+    {
+      "id": "answer-order-swap",
+      "question": "Does swapping the order of two answers change an LLM judge verdict?",
+      "expectClarification": false,
+      "expectResearchTarget": ["LLM judge"],
+      "expectIntent": "evaluator_reliability",
+      "expectPhenomenon": ["position bias"],
+      "expectIndependentVariables": ["candidate response order"],
+      "expectDependentVariables": ["judge verdict"],
+      "expectEvidenceTypes": ["controlled_order_swap_experiment"],
+      "expectRequired": ["EQ05"]
+    },
+    {
+      "id": "judge-prompt-format-sensitivity",
+      "question": "What evidence demonstrates that LLM judges are sensitive to prompt formatting?",
+      "expectClarification": false,
+      "expectResearchTarget": ["LLM judge"],
+      "expectPhenomenon": ["prompt formatting sensitivity"],
+      "expectIndependentVariables": ["judge prompt formatting"],
+      "expectDependentVariables": ["judge verdict", "evaluation score"],
+      "expectEvidenceTypes": ["controlled_experiment", "empirical_sensitivity_study"],
+      "expectRelatedPhenomena": ["prompt rephrasing", "position bias"],
+      "expectExcludedTargets": ["embedding model sensitivity", "general LLM task performance"],
+      "expectEmpirical": true,
+      "expectRequired": ["EQ06"],
+      "forbidRequired": ["EQ12", "EQ16"],
+      "expectPrimarySearchIncludes": ["LLM judge", "prompt formatting"],
+      "forbidPrimarySearchIncludes": ["embedding model", "order sensitivity"]
+    },
+    {
+      "id": "judge-format-short",
+      "question": "Are LLM judges sensitive to prompt formatting?",
+      "expectClarification": false,
+      "expectResearchTarget": ["LLM judge"],
+      "expectPhenomenon": ["prompt formatting sensitivity"],
+      "expectIndependentVariables": ["judge prompt formatting"],
+      "expectDependentVariables": ["judge verdict"],
+      "expectRequired": ["EQ06"],
+      "expectPrimarySearchIncludes": ["LLM judge", "formatting"],
+      "forbidPrimarySearchIncludes": ["embedding model"]
+    },
+    {
+      "id": "embedding-format-sensitivity",
+      "question": "How sensitive are embedding models to changes in instruction formatting?",
+      "expectClarification": false,
+      "expectResearchTarget": ["embedding model"],
+      "expectPhenomenon": ["instruction formatting sensitivity"],
+      "expectIndependentVariables": ["instruction formatting"],
+      "expectDependentVariables": ["embedding model performance"],
+      "expectExcludedTargets": ["LLM judge verdict sensitivity"],
+      "forbidRequired": ["EQ06"],
+      "expectPrimarySearchIncludes": ["embedding model", "instruction formatting"],
+      "forbidPrimarySearchIncludes": ["LLM judge"]
+    },
+    {
+      "id": "controlled-format-only",
+      "question": "Are LLM judge scores affected by JSON versus Markdown prompts when evaluation instructions remain identical?",
+      "expectClarification": false,
+      "expectResearchTarget": ["LLM judge"],
+      "expectPhenomenon": ["structural prompt formatting sensitivity"],
+      "expectIndependentVariables": ["JSON versus Markdown formatting"],
+      "expectDependentVariables": ["judge scores"],
+      "expectControlVariables": ["evaluation instructions"],
+      "expectEvidenceTypes": ["controlled_formatting_experiment"],
+      "expectExcludedTargets": ["prompt semantic changes", "response order changes"],
+      "expectRequired": ["EQ06"]
+    }
+  ]
+}

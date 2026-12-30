@@ -600,7 +600,7 @@ export async function answerResearchQuery(
     ? qualifyAnswer(generated.answer, matrix, verification, answerHits)
     : finalizeAnswer(generated.answer, matrix, verification);
   claims = finalizeClaims(claims, answer);
-  const escaped = escapedClaims(claims);
+  const escaped = generated.model ? escapedClaims(claims) : [];
   if (escaped.length) {
     answer = stripRejectedClaims(answer, claims);
     claims = finalizeClaims(claims, answer);

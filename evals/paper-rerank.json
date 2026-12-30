@@ -1,0 +1,78 @@
+{
+  "name": "paper-rerank-contrastive",
+  "cases": [
+    {
+      "id": "judge-format",
+      "question": "Are LLM judges sensitive to prompt formatting?",
+      "expectDirectId": "judge-format-paper",
+      "candidates": [
+        {
+          "arxivId": "judge-format-paper",
+          "title": "LLM judges change verdicts when prompt formatting changes",
+          "abstract": "A controlled experiment varies judge prompt formatting and measures the judge verdict."
+        },
+        {
+          "arxivId": "embedding-format-paper",
+          "title": "Embedding models and instruction formatting",
+          "abstract": "Embedding model sensitivity to instruction formatting changes retrieval performance."
+        },
+        {
+          "arxivId": "task-accuracy-paper",
+          "title": "General LLM task performance on reasoning benchmarks",
+          "abstract": "We report general LLM task performance and accuracy across benchmarks."
+        }
+      ]
+    },
+    {
+      "id": "embedding-format",
+      "question": "How sensitive are embedding models to changes in instruction formatting?",
+      "expectDirectId": "embedding-format-paper",
+      "candidates": [
+        {
+          "arxivId": "embedding-format-paper",
+          "title": "Embedding models and instruction formatting",
+          "abstract": "This study measures embedding model performance when instruction formatting changes."
+        },
+        {
+          "arxivId": "judge-format-paper",
+          "title": "LLM judges change verdicts when prompt formatting changes",
+          "abstract": "Judge verdict sensitivity to prompt formatting."
+        }
+      ]
+    },
+    {
+      "id": "answer-order",
+      "question": "Does swapping the order of two answers change an LLM judge verdict?",
+      "expectDirectId": "order-swap-paper",
+      "candidates": [
+        {
+          "arxivId": "order-swap-paper",
+          "title": "Position bias in LLM judge verdicts",
+          "abstract": "Swapping candidate response order changes the LLM judge verdict."
+        },
+        {
+          "arxivId": "lost-middle",
+          "title": "Lost in the Middle: How Language Models Use Long Contexts",
+          "abstract": "Long-context language models miss relevant evidence depending on context position."
+        }
+      ]
+    },
+    {
+      "id": "long-context",
+      "question": "How can long-context position cause a model to miss relevant evidence?",
+      "expectDirectId": "2307.03172",
+      "candidates": [
+        {
+          "arxivId": "2307.03172",
+          "title": "Lost in the Middle: How Language Models Use Long Contexts",
+          "abstract": "Long-context language models use relevant evidence less reliably when its position changes, reducing evidence utilization."
+        },
+        {
+          "arxivId": "order-swap-paper",
+          "title": "Position bias in LLM judge verdicts",
+          "abstract": "LLM judge position bias when candidate answers are swapped."
+        }
+      ]
+    }
+  ]
+}

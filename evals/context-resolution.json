@@ -1,0 +1,22 @@
+{
+  "name": "p0-context-resolution",
+  "cases": [
+    {
+      "id": "standalone-topic-change",
+      "previousQuestion": "What should be the basic evals for healthcare?",
+      "question": "What evidence demonstrates that LLM judges are sensitive to prompt formatting?",
+      "expectContextDependency": false,
+      "expectDomains": [],
+      "forbidDomains": ["healthcare"],
+      "expectResearchTarget": ["LLM judge"]
+    },
+    {
+      "id": "dependent-follow-up",
+      "previousQuestion": "What is G-Eval?",
+      "question": "How consistent is it across repeated judgments?",
+      "expectContextDependency": true,
+      "expectResearchTarget": ["G-Eval"],
+      "expectPhenomenon": ["repeatability"]
+    }
+  ]
+}

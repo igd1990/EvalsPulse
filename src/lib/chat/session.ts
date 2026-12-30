@@ -91,10 +91,18 @@ function isCompleteQuestion(question: string): boolean {
   );
 }
 
+function refersToPriorSubject(question: string): boolean {
+  return (
+    /\b(it|they|them)\b/i.test(question) &&
+    !/\b(G-Eval|LLM judges?|LLM evaluators?|embedding models?)\b/i.test(question)
+  );
+}
+
 export function isFollowUpQuestion(question: string): boolean {
   const q = question.trim();
   if (!q) return false;
   if (FOLLOW_UP_OPENING.test(q)) return true;
+  if (refersToPriorSubject(q)) return true;
   if (isCompleteQuestion(q)) return false;
   if (wordsOf(q).length <= 5) return true;
   return FOLLOW_UP_REFERENCE.test(q);
