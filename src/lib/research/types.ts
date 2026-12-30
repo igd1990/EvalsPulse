@@ -34,6 +34,16 @@ export type QueryProfile = {
   domains: string[];
   task: string;
   requires_empirical_evidence: boolean;
+  researchTarget?: string[];
+  applicationType?: string[];
+  phenomenon?: string[];
+  independentVariables?: string[];
+  dependentVariables?: string[];
+  controlVariables?: string[];
+  expectedEvidenceTypes?: string[];
+  relatedPhenomena?: string[];
+  excludedTargets?: string[];
+  missingInformation?: string[];
 };
 
 export type CriterionApplicability = "required" | "supporting" | "not_applicable";

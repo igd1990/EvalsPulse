@@ -1,4 +1,5 @@
 import type { QueryProfile, SearchQuery, SelectedCriterion } from "@/lib/research/types";
+import { decompositionSearchTerms } from "@/lib/research/query-decomposition";
 import type { QueryTracer } from "@/lib/research/tracer";
 
 const SUBQUERY_HINTS: Record<string, string> = {
@@ -32,7 +33,12 @@ export function generateSearchQueries(
       ? profile.evaluation_objective
       : query;
   const queries: SearchQuery[] = [
-    { id: "q-original", kind: "original", text: query, objective },
+    {
+      id: "q-original",
+      kind: "original",
+      text: [query, ...decompositionSearchTerms(profile)].filter(Boolean).join(" "),
+      objective,
+    },
   ];
   if (options?.criterionSpecific !== false) {
     for (const criterion of selected) {
@@ -81,6 +87,7 @@ export function generateGapQueries(
       gap.question,
       gap.evidence_requirements.join(" "),
       profile.evaluation_objective,
+      ...decompositionSearchTerms(profile),
       query,
     ]
       .filter(Boolean)

@@ -13,6 +13,7 @@ import {
 import { extractEvidence, mergeAndDeduplicate } from "@/lib/research/evidence-extractor";
 import { applySufficiency } from "@/lib/research/evidence-sufficiency";
 import { detectRequiredGaps } from "@/lib/research/gap-detector";
+import { decompositionSearchTerms } from "@/lib/research/query-decomposition";
 import { rankCandidates } from "@/lib/research/paper-ranker";
 import { queryDomain } from "@/lib/research/evidence-sufficiency";
 import {
@@ -150,6 +151,7 @@ export async function runAdaptiveRetrieval(input: {
     const searchQuery = buildGapSearchQuery(
       input.query,
       gaps.map((gap) => gap.question),
+      decompositionSearchTerms(input.profile),
     );
     const searchStarted = Date.now();
     let candidates: ArxivCandidate[] = [];
@@ -181,7 +183,7 @@ export async function runAdaptiveRetrieval(input: {
     }
 
     const rankStarted = Date.now();
-    const ranked = rankCandidates(candidates, input.query, gaps, hits, domain);
+    const ranked = rankCandidates(candidates, input.query, gaps, hits, domain, input.profile);
     await input.tracer?.stage({
       stage: "candidate_ranking",
       moduleName: "paperRanker",

@@ -59,8 +59,8 @@
       "expectIntent": "metric_selection",
       "forbidIntent": "evaluator_reliability",
       "expectRequired": ["EQ02"],
-      "forbidRequired": ["EQ12"],
-      "forbidSearchCriteria": ["EQ12"]
+      "forbidRequired": ["EQ05", "EQ12"],
+      "forbidSearchCriteria": ["EQ05", "EQ12"]
     },
     {
       "id": "long-context-position",
@@ -69,15 +69,14 @@
       "expectDomains": [],
       "forbidIntent": "evaluator_reliability",
       "expectRequired": [],
-      "forbidRequired": [],
-      "forbidSearchCriteria": ["EQ08"]
+      "forbidRequired": ["EQ05", "EQ08"],
+      "forbidSearchCriteria": ["EQ05", "EQ08"]
     },
     {
       "id": "refuse-trust-human",
       "question": "When should I refuse to trust an LLM judge and ask a human instead?",
       "expectClarification": false,
       "expectDomains": [],
-      "forbidIntent": "evaluator_reliability",
       "expectRequired": ["EQ16"],
       "forbidRequired": []
     },

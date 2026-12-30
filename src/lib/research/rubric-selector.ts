@@ -16,13 +16,13 @@ function heuristicApplicability(
 ): { applicability: CriterionApplicability; reason: string } {
   const q = query.toLowerCase();
   const intentHit = rubric.applicable_intents.includes(profile.intent);
-  const pairwise = /\b(pair|versus|vs\.?|compare|order|position|swap)\b/.test(q);
+  const pairwise = isPairwiseOrderQuestion(q);
 
   const requiredByKeyword: Record<string, RegExp> = {
     EQ02: /\b(metrics?|precision|recall|agreement|kappa|accuracy)\b/,
     EQ03: /\b(hallucinations?|failure detection|false positives?|false negatives?|precision|recall)\b/,
     EQ04: /\b(human (labels?|judgments?|agreement)|agree with human)\b/,
-    EQ05: /\b(order|position|swap(?:ping)?|pairwise)\b/,
+    EQ05: /\b(pairwise|swap(?:ping)?|position bias|answer order|response order|order of (?:the |two )?answers)\b/,
     EQ06: /\b(superficial|tone|length|verbosity|engaging|formatting|wording|phrasing|prompt templates?)\b/,
     EQ07: /\b(fail|failures?|blind spots?|reliable|reliability|bias)\b/,
     EQ09: /\b(ground truth|labels?|annotat|hallucinations?)\b/,
@@ -42,6 +42,22 @@ function heuristicApplicability(
     return {
       applicability: "not_applicable",
       reason: "Order sensitivity applies to pairwise or comparative judgments.",
+    };
+  }
+  if (rubric.id === "EQ06" && isEmbeddingFormatQuestion(profile, q)) {
+    return {
+      applicability: "not_applicable",
+      reason: "Judge formatting sensitivity does not apply to an embedding-model question.",
+    };
+  }
+  if (
+    rubric.id === "EQ06" &&
+    (profile.phenomenon ?? []).some((item) => /format/i.test(item)) &&
+    (profile.researchTarget ?? []).some((item) => /judge|evaluator/i.test(item))
+  ) {
+    return {
+      applicability: "required",
+      reason: "The query asks whether prompt formatting changes an LLM judge result.",
     };
   }
   if (requiredByKeyword[rubric.id]?.test(q)) {
@@ -190,7 +206,7 @@ export async function selectApplicableRubrics(
 
   // Failure-detection queries must keep EQ03; missing it is a selector failure.
   requireFailureDetection(selected, profile, query);
-  requireHypothesisCriterion(selected, query);
+  requireHypothesisCriterion(selected, query, profile);
 
   const provenance = registry.map((rubric) => {
     const llmRow = byId.get(rubric.id);
@@ -225,6 +241,20 @@ export async function selectApplicableRubrics(
   return selected;
 }
 
+function isPairwiseOrderQuestion(query: string): boolean {
+  if (/\blong[- ]context\b/.test(query) || /\bin order to\b/.test(query)) {
+    return /\b(pairwise|swap(?:ping)?|position bias|answer order|response order)\b/.test(query);
+  }
+  return /\b(pair|versus|vs\.?|compare|order|position|swap)\b/.test(query);
+}
+
+function isEmbeddingFormatQuestion(profile: QueryProfile, query: string): boolean {
+  return (
+    (profile.researchTarget ?? []).some((item) => /embedding/i.test(item)) ||
+    /\bembedding models?\b/.test(query)
+  );
+}
+
 function alignedReason(
   applicability: CriterionApplicability,
   heuristic: { applicability: CriterionApplicability; reason: string },
@@ -239,7 +269,9 @@ function alignedReason(
   return "Not applicable to this query.";
 }
 
-function requireHypothesisCriterion(selected: SelectedCriterion[], query: string) {
+function requireHypothesisCriterion(selected: SelectedCriterion[], query: string, profile?: QueryProfile) {
+  if (profile && isEmbeddingFormatQuestion(profile, query.toLowerCase())) return;
+  if (/\bembedding models?\b/i.test(query)) return;
   if (!/\b(formatting|wording|phrasing|prompt templates?|superficial)\b/i.test(query)) return;
   const eq06 = selected.find((row) => row.id === "EQ06");
   if (!eq06 || eq06.applicability === "required") return;
@@ -273,7 +305,7 @@ export function selectRubricsByRule(profile: QueryProfile, query: string): Selec
     } satisfies SelectedCriterion;
   });
   requireFailureDetection(selected, profile, query);
-  requireHypothesisCriterion(selected, query);
+  requireHypothesisCriterion(selected, query, profile);
   return selected;
 }
 

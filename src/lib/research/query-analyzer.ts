@@ -2,6 +2,7 @@ import type { QueryProfile } from "@/lib/research/types";
 import { completeJson } from "@/lib/research/llm";
 import type { QueryTracer } from "@/lib/research/tracer";
 import type { BudgetState } from "@/lib/research/budgets";
+import { decomposeQuery } from "@/lib/research/query-decomposition";
 
 const INTENTS = [
   "evaluator_selection",
@@ -20,8 +21,15 @@ function heuristicProfile(query: string): QueryProfile {
   if (/\b(precision|recall|metrics?|kappa|agreement|error bars?)\b/.test(q)) {
     intent = "metric_selection";
   }
-  if (/\b(reliable|reliability|bias|position|order|trust|calibrat|consistent|consistency|repeat(?:ed|ability)?)\b/.test(q)) {
+  if (
+    /\b(reliable|reliability|bias|trust|calibrat(?:e|ed|ion)?|consistent|consistency|repeat(?:ed|ability)?)\b/.test(q) ||
+    /\b(position bias|order bias|answer order|response order|order of (?:the |two )?answers)\b/.test(q) ||
+    (/\bswap(?:ping)?\b/.test(q) && /\b(order|answers?|judge|verdict)\b/.test(q))
+  ) {
     intent = "evaluator_reliability";
+  }
+  if (/\blong[- ]context\b/.test(q) && /\bposition\b/.test(q)) {
+    intent = "failure_analysis";
   }
   if (/\b(compare|versus|vs\.?|comparable)\b/.test(q)) intent = "evaluator_comparison";
   if (/\b(hallucinations?|failure detection|false positives?|false negatives?)\b/.test(q)) {
@@ -46,15 +54,18 @@ function heuristicProfile(query: string): QueryProfile {
     intent,
     target: /\brag\b/i.test(query) ? "RAG_response" : "model_output",
     evaluator: evaluatorMatch?.[1] ?? "unspecified",
-    evaluation_objective: /\bhallucinations?\b/i.test(query)
-      ? "hallucination_detection"
-      : /\binstruction\b/i.test(query)
-        ? "instruction_following"
-        : "unspecified",
+    evaluation_objective: /^what is\b/i.test(query.trim())
+      ? "definition"
+      : /\bhallucinations?\b/i.test(query)
+        ? "hallucination_detection"
+        : /\binstruction\b/i.test(query)
+          ? "instruction_following"
+          : "unspecified",
     domain: primaryDomain(inferNamedDomains(query)),
     domains: inferNamedDomains(query),
     task: /\bdetect(?:ion|ing|s|ed)?\b/.test(q) ? "failure_detection" : "evaluation",
-    requires_empirical_evidence: true,
+    requires_empirical_evidence: !/^what is\b/i.test(query.trim()),
+    ...decomposeQuery(query),
   };
 }
 
@@ -75,6 +86,12 @@ export function primaryDomain(domains: string[]): string {
 export function inferNamedDomain(query: string): string | null {
   const domains = inferNamedDomains(query);
   return domains.length ? primaryDomain(domains) : null;
+}
+
+function stringList(value: unknown, fallback: string[] | undefined): string[] {
+  if (!Array.isArray(value)) return fallback ?? [];
+  const items = value.map((item) => String(item).trim()).filter(Boolean);
+  return items.length ? items : (fallback ?? []);
 }
 
 function normalizeProfile(raw: Partial<QueryProfile>, fallback: QueryProfile): QueryProfile {
@@ -99,7 +116,17 @@ function normalizeProfile(raw: Partial<QueryProfile>, fallback: QueryProfile): Q
     requires_empirical_evidence:
       typeof raw.requires_empirical_evidence === "boolean"
         ? raw.requires_empirical_evidence
-        : true,
+        : fallback.requires_empirical_evidence,
+    researchTarget: stringList(raw.researchTarget, fallback.researchTarget),
+    applicationType: stringList(raw.applicationType, fallback.applicationType),
+    phenomenon: stringList(raw.phenomenon, fallback.phenomenon),
+    independentVariables: stringList(raw.independentVariables, fallback.independentVariables),
+    dependentVariables: stringList(raw.dependentVariables, fallback.dependentVariables),
+    controlVariables: stringList(raw.controlVariables, fallback.controlVariables),
+    expectedEvidenceTypes: stringList(raw.expectedEvidenceTypes, fallback.expectedEvidenceTypes),
+    relatedPhenomena: stringList(raw.relatedPhenomena, fallback.relatedPhenomena),
+    excludedTargets: stringList(raw.excludedTargets, fallback.excludedTargets),
+    missingInformation: stringList(raw.missingInformation, fallback.missingInformation),
   };
 }
 
@@ -115,9 +142,10 @@ export async function analyzeQuery(
     budget: options?.budget,
     system: [
       "Extract a structured evaluation-research profile.",
-      "Return JSON with keys intent, target, evaluator, evaluation_objective, domain, task, requires_empirical_evidence.",
+      "Return JSON with keys intent, target, evaluator, evaluation_objective, domain, task, requires_empirical_evidence, researchTarget, applicationType, phenomenon, independentVariables, dependentVariables, controlVariables, expectedEvidenceTypes, relatedPhenomena, excludedTargets, missingInformation.",
       `intent must be one of: ${INTENTS.join(", ")}.`,
       "domain is the application setting named by the query, such as healthcare, RAG, or general.",
+      "researchTarget is the system or method under study. phenomenon is the property being tested. Keep application type, such as RAG, separate from the application domain.",
     ].join(" "),
     user: query,
   });
@@ -126,7 +154,7 @@ export async function analyzeQuery(
     stage: "query_analysis",
     moduleName: "queryAnalyzer",
     inputSummary: query,
-    decision: `intent=${profile.intent}; domain=${profile.domains.join("+") || profile.domain}; objective=${profile.evaluation_objective}`,
+    decision: `intent=${profile.intent}; target=${(profile.researchTarget ?? []).join("+") || profile.target}; phenomenon=${(profile.phenomenon ?? []).join("+") || "unspecified"}; domain=${profile.domains.join("+") || profile.domain}; objective=${profile.evaluation_objective}`,
     output: profile,
     latencyMs: Date.now() - t0,
   });

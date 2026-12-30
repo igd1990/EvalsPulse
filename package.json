@@ -28,6 +28,8 @@
     "bench:adaptive": "tsx scripts/adaptive-bench.ts",
     "check:sufficiency": "tsx scripts/sufficiency-check.ts",
     "check:p0": "tsx scripts/p0-check.ts",
+    "check:decomposition": "tsx scripts/decomposition-check.ts",
+    "check:context": "tsx scripts/context-check.ts",
     "check:trace": "tsx scripts/trace-check.ts",
     "check:arxiv-extraction": "tsx scripts/arxiv-extraction-check.ts",
     "metrics:research": "tsx scripts/research-metrics.ts",
