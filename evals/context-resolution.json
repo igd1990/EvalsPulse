@@ -17,6 +17,55 @@
       "expectContextDependency": true,
       "expectResearchTarget": ["G-Eval"],
       "expectPhenomenon": ["repeatability"]
+    },
+    {
+      "id": "standalone-names-subject-then-it",
+      "previousQuestion": "What should be the basic evals for healthcare?",
+      "question": "What is Ragas and when should I use it for RAG evaluation?",
+      "expectContextDependency": false,
+      "forbidDomains": ["healthcare"]
+    },
+    {
+      "id": "standalone-unknown-subject",
+      "previousQuestion": "What should be the basic evals for healthcare?",
+      "question": "How does Zorblax score essays, and can it handle long answers?",
+      "expectContextDependency": false,
+      "forbidDomains": ["healthcare"]
+    },
+    {
+      "id": "standalone-plural-subject",
+      "previousQuestion": "What should be the basic evals for healthcare?",
+      "question": "Do reward models drift when they are trained on synthetic preferences?",
+      "expectContextDependency": false,
+      "forbidDomains": ["healthcare"]
+    },
+    {
+      "id": "standalone-object-pronoun",
+      "previousQuestion": "What should be the basic evals for healthcare?",
+      "question": "Why do human annotators disagree, and should I filter them out?",
+      "expectContextDependency": false,
+      "forbidDomains": ["healthcare"]
+    },
+    {
+      "id": "standalone-non-referring-it",
+      "previousQuestion": "What should be the basic evals for healthcare?",
+      "question": "Is it better to use pairwise or pointwise grading for summarization?",
+      "expectContextDependency": false,
+      "forbidDomains": ["healthcare"]
+    },
+    {
+      "id": "dependent-object-pronoun",
+      "previousQuestion": "What is G-Eval?",
+      "question": "When should I use it instead of human review?",
+      "expectContextDependency": true,
+      "expectResearchTarget": ["G-Eval"]
+    },
+    {
+      "id": "dependent-names-other-system",
+      "previousQuestion": "What is G-Eval?",
+      "question": "How does it compare with LLM judges on summarization?",
+      "expectContextDependency": true,
+      "expectResearchTarget": ["G-Eval"]
     }
   ]
 }

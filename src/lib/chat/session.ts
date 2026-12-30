@@ -91,11 +91,78 @@ function isCompleteQuestion(question: string): boolean {
   );
 }
 
+const WH = "what|why|how|when|which|who|where|whether";
+const AUX =
+  "is|are|was|were|be|been|do|does|did|can|could|should|would|will|may|might|must|has|have|had";
+const PERSON = "i|we|you|one|people|someone";
+
+/** "Is it better to…" and similar: "it" stands for the action that follows, not for a subject. */
+const EXPLETIVE_IT = new RegExp(
+  [
+    "\\bit (?:is |was |would be )?(?:\\w+ly |ever |still |more )?(?:better|best|possible|necessary|important|common|safe|ok|okay|fine|enough|good|bad|wrong|reasonable|acceptable|feasible|true|clear|known) (?:to|that|if|whether)\\b",
+    "\\b(?:better|best|possible|necessary|important|common|safe|good|reasonable|acceptable|feasible|clear) is it (?:to|that)\\b",
+    `\\bit (?:really )?matters? (?:if|${WH})\\b`,
+    "\\bit (?:really )?makes? sense to\\b",
+  ].join("|"),
+  "g",
+);
+
+const CLAUSE_START = new RegExp(
+  [
+    "[.?!;:]\\s",
+    "\\b(?:when|if|because|while|whereas|although|though|unless|once|since|so)\\b",
+    `\\b(?:before|after|until|as) (?=(?:${PERSON}|it|they)\\b)`,
+    `\\b(?:and|or|but) (?=(?:then )?(?:${WH}|${AUX}|${PERSON}|it|they)\\b)`,
+    "\\b(?:and|or|but) (?=(?:then )?(?:\\w+ly )?[\\w-]+ (?:it|them)\\b)",
+    `, (?=(?:${WH}|${AUX}) )`,
+  ].join("|"),
+  "g",
+);
+
+const FRONTED_SETTING = /^(?:in|for|on|at|with|within|under|during|across|given)\b[^,]*, /;
+
+const NOT_A_SUBJECT = new RegExp(
+  `^(?:${WH}|${AUX}|${PERSON}|me|us|my|our|your|he|she|a|an|the|this|that|these|those|there|any|some|all|more|most|much|many|not|no|and|or|but|then|than|as|so|if|because|to|of|in|on|at|for|from|by|with|about|into|between|good|better|best|way|ways|reason|reasons|time|happens?|evidence|research|paper|papers|study|studies|\\w+ly)$`,
+);
+
+function namesSubject(text: string): boolean {
+  return text
+    // The word after "I" or "to" is a verb: "How do I know…", "a way to tell…".
+    .replace(new RegExp(`\\b(?:${PERSON}|to) (?:(?:\\w+ly|${AUX}) )*[\\w-]+`, "g"), " ")
+    // "its limits" depends on the same missing subject.
+    .replace(/\b(?:its|their) [\w-]+/g, " ")
+    .split(/[^\w-]+/)
+    .some((word) => word.length > 0 && !NOT_A_SUBJECT.test(word));
+}
+
+/**
+ * True when "it", "they", or "them" has nothing to refer to inside the question.
+ * A pronoun cannot refer to a noun in its own clause (that would be "itself"), so only
+ * earlier clauses count: "What is Ragas and when should I use it?" names its subject,
+ * while "Which metrics does it report?" does not.
+ */
 function refersToPriorSubject(question: string): boolean {
-  return (
-    /\b(it|they|them)\b/i.test(question) &&
-    !/\b(G-Eval|LLM judges?|LLM evaluators?|embedding models?)\b/i.test(question)
-  );
+  const q = question
+    .toLowerCase()
+    .replace(/[\u2019']/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(EXPLETIVE_IT, " ")
+    .replace(FRONTED_SETTING, "");
+  const pronoun = q.match(/\b(?:it|they|them)\b/);
+  if (!pronoun || pronoun.index === undefined) return false;
+  const before = q.slice(0, pronoun.index);
+
+  // Include the pronoun: some clause starts are recognized by the word after them.
+  const starts = [...q.slice(0, before.length + pronoun[0].length).matchAll(CLAUSE_START)];
+  const clauseStart = starts.at(-1)?.index ?? 0;
+  if (namesSubject(before.slice(0, clauseStart))) return false;
+
+  // "…judges explain the scores they assign": the pronoun opens a nested clause, and the
+  // word just before it ("scores") is that clause's object or verb, not the referent.
+  const nested =
+    (pronoun[0] === "they" && !new RegExp(`\\b(?:${AUX}) $`).test(before)) || /\bthat $/.test(before);
+  if (nested) return !namesSubject(before.replace(/\bthat $/, "").replace(/[\w-]+ $/, ""));
+  return true;
 }
 
 export function isFollowUpQuestion(question: string): boolean {
