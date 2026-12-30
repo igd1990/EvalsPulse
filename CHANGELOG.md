@@ -2,6 +2,12 @@
 
 Each pull request adds its own entry here, on its own branch, so the entry lands with the change. Newest merge first; dates are merge dates in US Eastern time.
 
+## [#11](https://github.com/igd1990/EvalsPulse/pull/11) Add regression cases for over-broad reliability questions (2026-12-30)
+
+- Tests only, no change to chat. Added P0 cases for questions wrongly treated as being about evaluator reliability because they contain words such as "order", "position", or "trust".
+- Added checks that real reliability questions are still recognized.
+- `npm run check:p0` fails on three of these cases until #12 lands.
+
 ## [#10](https://github.com/igd1990/EvalsPulse/pull/10) Add a chat answer summary and a wider layout (2026-12-30)
 
 - `/chat` shows a short model-written summary above the detailed answer.
