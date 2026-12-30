@@ -2,6 +2,12 @@
 
 Each pull request adds its own entry here, on its own branch, so the entry lands with the change. Newest merge first; dates are merge dates in US Eastern time.
 
+## [#10](https://github.com/igd1990/EvalsPulse/pull/10) Add a chat answer summary and a wider layout (2026-12-30)
+
+- `/chat` shows a short model-written summary above the detailed answer.
+- No summary appears when there is no OpenAI key, no evidence was found, chat asks for clarification, or the summary call fails.
+- The chat page is wider, up to 1120px. The feed page keeps its width.
+
 ## [#9](https://github.com/igd1990/EvalsPulse/pull/9) Link chat citation markers to the cited papers (2026-12-30)
 
 - Markers such as `[6]` in a `/chat` answer are now links to the cited paper. Hovering one shows the paper title and arXiv id.
