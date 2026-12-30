@@ -31,6 +31,7 @@ type MatrixRow = {
 type ChatTurnView = {
   role: "user" | "assistant";
   content: string;
+  summary?: string;
   citations?: Citation[];
   mode?: string;
   model?: string | null;
@@ -175,6 +176,7 @@ export function ChatApp({
         {
           role: "assistant",
           content: data.answer,
+          summary: typeof data.summary === "string" ? data.summary : "",
           citations: data.citations ?? [],
           mode: data.mode,
           model: data.model,
@@ -335,6 +337,12 @@ export function ChatApp({
                 ) : null}{" "}
                 · evidence: {turn.evidenceCount ?? 0}
               </p>
+            ) : null}
+            {turn.role === "assistant" && turn.summary?.trim() ? (
+              <div className="chat-summary">
+                <p className="chat-summary-label">Summary</p>
+                <p className="chat-summary-text">{turn.summary.trim()}</p>
+              </div>
             ) : null}
             {turn.role === "assistant" ? (
               <CitedAnswer
