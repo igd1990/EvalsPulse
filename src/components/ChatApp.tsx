@@ -44,6 +44,49 @@ type ChatTurnView = {
   gaps?: string[];
 };
 
+function citationHref(citation: Citation | undefined, anchorId: string): string | null {
+  if (citation?.url) return citation.url;
+  if (citation?.arxivId) return `https://arxiv.org/abs/${citation.arxivId}`;
+  return citation ? `#${anchorId}` : null;
+}
+
+function CitedAnswer({
+  text,
+  citations,
+  turnIndex,
+}: {
+  text: string;
+  citations: Citation[];
+  turnIndex: number;
+}) {
+  const parts = text.split(/(\[\d+\])/g);
+  return (
+    <div className="chat-answer">
+      {parts.map((part, index) => {
+        const match = part.match(/^\[(\d+)\]$/);
+        if (!match) return <span key={index}>{part}</span>;
+        const number = Number(match[1]);
+        const citation = citations[number - 1];
+        const href = citationHref(citation, `cite-${turnIndex}-${number}`);
+        if (!href) return <span key={index}>{part}</span>;
+        const external = href.startsWith("http");
+        return (
+          <a
+            key={index}
+            className="chat-cite-link"
+            href={href}
+            title={citation ? `${citation.title}${citation.arxivId ? ` (arXiv:${citation.arxivId})` : ""}` : part}
+            target={external ? "_blank" : undefined}
+            rel={external ? "noreferrer" : undefined}
+          >
+            {part}
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
 type Props = {
   initialDocCount?: number;
   initialChunkCount?: number;
@@ -293,7 +336,15 @@ export function ChatApp({
                 · evidence: {turn.evidenceCount ?? 0}
               </p>
             ) : null}
-            <div className="chat-answer">{turn.content}</div>
+            {turn.role === "assistant" ? (
+              <CitedAnswer
+                text={turn.content}
+                citations={turn.citations ?? []}
+                turnIndex={i}
+              />
+            ) : (
+              <div className="chat-answer">{turn.content}</div>
+            )}
             {turn.selectedCriteria && turn.selectedCriteria.length > 0 ? (
               <div className="chat-research">
                 <h2 className="chat-citations-title">Selected rubrics</h2>
@@ -341,10 +392,10 @@ export function ChatApp({
               <div className="chat-citations">
                 <h2 className="chat-citations-title">Citations</h2>
                 <ol>
-                  {turn.citations.map((c) => (
-                    <li key={c.key}>
-                      <a href={c.url} target="_blank" rel="noreferrer">
-                        {c.title}
+                  {turn.citations.map((c, citationIndex) => (
+                    <li key={c.key} id={`cite-${i}-${citationIndex + 1}`}>
+                      <a href={c.url || (c.arxivId ? `https://arxiv.org/abs/${c.arxivId}` : "#")} target="_blank" rel="noreferrer">
+                        [{citationIndex + 1}] {c.title}
                       </a>
                       <span className="chat-cite-meta">
                         {c.arxivId ? ` arXiv:${c.arxivId}` : ""} ·{" "}
