@@ -215,7 +215,14 @@ async function main() {
   const formatting = "Are LLM judges sensitive to prompt formatting?";
   const answer = await answerResearchQuery(formatting, { persist: false, liveArxiv: false });
   if (!getLlmConfig()) {
-    assert(answer.mode === "retrieval_only", `expected retrieval-only, got ${answer.mode}`);
+    assert(answer.mode === "retrieval_only", `${formatting}: expected retrieval-only, got ${answer.mode}`);
+    for (const question of [
+      "What is G-Eval?",
+      "Does swapping the order of two answers change an LLM judge verdict?",
+    ]) {
+      const keyless = await answerResearchQuery(question, { persist: false, liveArxiv: false });
+      assert(keyless.mode === "retrieval_only", `${question}: expected retrieval-only, got ${keyless.mode}`);
+    }
   } else {
     const text = answer.answer.toLowerCase();
     const mentionsPhenomenon = /prompt formatting|formatting/.test(text);
