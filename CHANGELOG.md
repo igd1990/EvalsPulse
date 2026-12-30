@@ -2,7 +2,7 @@
 
 Each pull request adds its own entry here, on its own branch, so the entry lands with the change. Newest merge first; dates are merge dates in US Eastern time.
 
-## [#13](https://github.com/igd1990/EvalsPulse/pull/13) Stop mixing the previous question into self-contained ones (unreleased)
+## [#13](https://github.com/igd1990/EvalsPulse/pull/13) Stop mixing the previous question into self-contained ones (2026-12-30)
 
 - A question that names its own subject and then says "it", "they", or "them" is now searched on its own. #12 had added the previous question to most of these.
 - "Is it better to…" and similar wording no longer counts as a follow-up. "How consistent is it?" still does.
