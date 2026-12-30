@@ -2,6 +2,12 @@
 
 Each pull request adds its own entry here, on its own branch, so the entry lands with the change. Newest merge first; dates are merge dates in US Eastern time.
 
+## [#13](https://github.com/igd1990/EvalsPulse/pull/13) Stop mixing the previous question into self-contained ones (unreleased)
+
+- A question that names its own subject and then says "it", "they", or "them" is now searched on its own. #12 had added the previous question to most of these.
+- "Is it better to…" and similar wording no longer counts as a follow-up. "How consistent is it?" still does.
+- Added both kinds of question to `npm run check:context`.
+
 ## [#12](https://github.com/igd1990/EvalsPulse/pull/12) Break research questions into parts before searching (2026-12-30)
 
 - Chat now works out what a question studies, the effect it asks about, and what to exclude, then uses that for search text, paper ranking, and rubric choice. Phrases such as "in order to" and long-context "position" no longer count as reliability or answer-order questions, and follow-ups that say "it" keep the previous question.
