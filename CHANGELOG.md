@@ -2,6 +2,12 @@
 
 Each pull request adds its own entry here, on its own branch, so the entry lands with the change. Newest merge first; dates are merge dates in US Eastern time.
 
+## [#12](https://github.com/igd1990/EvalsPulse/pull/12) Break research questions into parts before searching (2026-12-30)
+
+- Chat now works out what a question studies, the effect it asks about, and what to exclude, then uses that for search text, paper ranking, and rubric choice. Phrases such as "in order to" and long-context "position" no longer count as reliability or answer-order questions, and follow-ups that say "it" keep the previous question.
+- Added `npm run check:decomposition` and `npm run check:context`. The first includes an answer check in `scripts/decomposition-check.ts`, not in chat itself; its path with an OpenAI key has not been run.
+- `npm run check:p0` passes again. That includes dropping one expectation from #11: "When should I refuse to trust an LLM judge…" is still classified as a reliability question.
+
 ## [#11](https://github.com/igd1990/EvalsPulse/pull/11) Add regression cases for over-broad reliability questions (2026-12-30)
 
 - Tests only, no change to chat. Added P0 cases for questions wrongly treated as being about evaluator reliability because they contain words such as "order", "position", or "trust".
