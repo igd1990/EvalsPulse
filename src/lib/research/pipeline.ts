@@ -51,6 +51,7 @@ import { QueryTracer } from "@/lib/research/tracer";
 import type { PipelineId } from "@/lib/research/types";
 import { extractClaims, citationCheck, type ChatCitation } from "@/lib/kb/citations";
 import type { ChatAnswer } from "@/lib/kb/chat";
+import { generateAnswerSummary } from "@/lib/research/answer-summary";
 
 function takeBudgetedQueries(
   queries: SearchQuery[],
@@ -151,7 +152,14 @@ export async function answerResearchQuery(
   });
 
   const finish = async (result: ChatAnswer, extra?: Partial<ChatAnswer>) => {
-    const merged = { ...result, ...extra, sessionId, retrievalQuery, retrievalMode };
+    const merged: ChatAnswer = {
+      ...result,
+      ...extra,
+      summary: extra?.summary ?? result.summary ?? "",
+      sessionId,
+      retrievalQuery,
+      retrievalMode,
+    };
     if (persist) {
       merged.traceId = await tracer.finish({
         mode: merged.mode,
@@ -179,6 +187,7 @@ export async function answerResearchQuery(
   const empty = async (answer: string): Promise<ChatAnswer> =>
     finish({
       answer,
+      summary: "",
       citations: [],
       claims: [],
       evidenceCount: 0,
@@ -229,6 +238,7 @@ export async function answerResearchQuery(
     const generated = await baselineLlmAnswer({ query: retrievalQuery, tracer, budget });
     return finish({
       answer: generated.answer,
+      summary: "",
       citations: [],
       claims: [],
       evidenceCount: 0,
@@ -267,6 +277,7 @@ export async function answerResearchQuery(
       const answer = retrievalOnlyAnswer(hits, { rows: [] });
       return finish({
         answer,
+        summary: "",
         citations,
         claims: extractClaims(answer, citations),
         evidenceCount: hits.length,
@@ -299,8 +310,19 @@ export async function answerResearchQuery(
       tracer,
       budget,
     });
+    const summary = generated.model
+      ? await generateAnswerSummary({
+          question: retrievalQuery,
+          answer: generated.answer,
+          matrix: { rows: [] },
+          hits,
+          tracer,
+          budget,
+        })
+      : "";
     return finish({
       answer: generated.answer,
+      summary,
       citations,
       claims: extractClaims(generated.answer, citations),
       evidenceCount: hits.length,
@@ -331,6 +353,7 @@ export async function answerResearchQuery(
   if (clarify) {
     return finish({
       answer: clarificationQuestion(retrievalQuery, profile),
+      summary: "",
       citations: [],
       claims: [],
       evidenceCount: 0,
@@ -615,8 +638,21 @@ export async function answerResearchQuery(
     .filter((row) => row.applicability === "required" && row.status !== "supported")
     .map((row) => row.criterionId);
 
+  const summary =
+    generated.model && answerHits.length > 0
+      ? await generateAnswerSummary({
+          question: retrievalQuery,
+          answer,
+          matrix,
+          hits: answerHits,
+          tracer,
+          budget,
+        })
+      : "";
+
   return finish({
     answer,
+    summary,
     citations,
     claims: extractClaims(answer, citations),
     evidenceCount: hits.length,

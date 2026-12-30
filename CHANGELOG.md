@@ -1,0 +1,60 @@
+# Changelog
+
+Each pull request adds its own entry here, on its own branch, so the entry lands with the change. Newest merge first; dates are merge dates in US Eastern time.
+
+## [#10](https://github.com/igd1990/EvalsPulse/pull/10) Add a chat answer summary and a wider layout (2026-12-30)
+
+- `/chat` shows a short model-written summary above the detailed answer.
+- No summary appears when there is no OpenAI key, no evidence was found, chat asks for clarification, or the summary call fails.
+- The chat page is wider, up to 1120px. The feed page keeps its width.
+
+## [#9](https://github.com/igd1990/EvalsPulse/pull/9) Link chat citation markers to the cited papers (2026-12-30)
+
+- Markers such as `[6]` in a `/chat` answer are now links to the cited paper. Hovering one shows the paper title and arXiv id.
+- The Citations list shows the same numbers as the markers.
+- Added this changelog, with entries for #1 to #8 written afterwards from their descriptions and diffs.
+
+## [#7](https://github.com/igd1990/EvalsPulse/pull/7) Fix arXiv full-text extraction (2026-12-28)
+
+- Paper text now comes from arxiv.org HTML instead of ar5iv, with the PDF as a fallback. Abstract and catalogue pages are rejected.
+- Text must contain real paper sections before it is used, cached, or added to the knowledge base. Older cached or seeded papers with bad text are reindexed.
+- Added `npm run check:arxiv-extraction`.
+
+## [#6](https://github.com/igd1990/EvalsPulse/pull/6) Trace research decisions and stop unsupported claims (2026-12-28)
+
+- Complete questions are no longer mixed with earlier chat turns; short follow-ups still use the previous question.
+- Claims that fail verification are removed from the qualified answer.
+- The trace log records more of each decision, and a new `/metrics` page and `npm run metrics:research` report rates computed from stored traces.
+
+## [#5](https://github.com/igd1990/EvalsPulse/pull/5) Fix rubric, clarification, retrieval, and verification decisions (2026-12-28)
+
+- Rubric status and its explanation come from the same rule, and broad questions no longer pull in unrelated rubrics.
+- Underspecified domain questions ask for clarification before searching, and retrieval stops once new evidence stops helping.
+- If an answer still fails verification after revision, the reply keeps only its cited claims and lists the open gaps. Added `npm run check:p0`.
+
+## [#8](https://github.com/igd1990/EvalsPulse/pull/8) Add adaptive arXiv retrieval and readable chat traces (2026-12-28)
+
+- When the local knowledge base leaves required evidence gaps, chat checks a paper cache and then searches arXiv live.
+- Chat traces are written to a readable log file, `logs/chat-traces.log`, instead of being shown on the chat page.
+- The dev server accepts local-network addresses, so `/chat` works from other than localhost. Merged before #5, despite its higher number.
+
+## [#4](https://github.com/igd1990/EvalsPulse/pull/4) Upgrade `/chat` to the rubric-guided research pipeline (2026-12-28)
+
+- `/chat` now analyzes the question, picks evaluation rubrics, gathers evidence for each one, searches for gaps, and verifies the answer.
+- Added the 20-question rubric registry (EQ01 to EQ20), a 50-query benchmark, stored per-query traces, and structured researcher feedback.
+
+## [#3](https://github.com/igd1990/EvalsPulse/pull/3) Bring EvalsPulse Chat into `main` (2026-12-22)
+
+- Merged the `feature/evals-chat` branch into `main`, including everything in #2.
+- Also added the chat planning documents: the day 1 audit, plan notes, document schema draft, and seed paper list.
+
+## [#2](https://github.com/igd1990/EvalsPulse/pull/2) EvalsPulse Chat MVP (2026-12-22)
+
+- Added `/chat`: answers with citations from a knowledge base of seeded evaluation papers, with follow-up questions, feedback, and refusal of off-topic questions.
+- Added hybrid retrieval, retrieval benchmarks, and an optional private-beta access code with rate limits.
+- Merged into `feature/evals-chat`, not `main`; it reached `main` through #3.
+
+## [#1](https://github.com/igd1990/EvalsPulse/pull/1) EvalsPulse MVP feed (2026-12-04)
+
+- First version of the app: a chronological feed of AI evaluation updates from arXiv and Google News, with search, filters, and seen/unseen state.
+- Added manual labels, plus automatic labels and short summaries when an OpenAI key is set, and weekly highlights.

@@ -15,6 +15,7 @@ import {
 } from "../src/lib/research/claim-lifecycle";
 import { answerResearchQuery } from "../src/lib/research/pipeline";
 import { loadTraceDetail } from "../src/lib/research/tracer";
+import { getLlmConfig } from "../src/lib/llm/openai";
 
 function assert(condition: unknown, message: string) {
   if (!condition) throw new Error(message);
@@ -107,10 +108,30 @@ async function main() {
   claims = finalizeClaims(claims, cleaned);
   assert(escapedClaims(claims).length === 0, "unsupported claim escaped finalization");
 
+  const savedKey = process.env.OPENAI_API_KEY;
+  const retrievalQuestion =
+    "What evidence demonstrates that LLM judges are sensitive to prompt formatting?";
+  delete process.env.OPENAI_API_KEY;
+  try {
+    const retrievalOnly = await answerResearchQuery(retrievalQuestion, {
+      persist: false,
+      liveArxiv: false,
+      pipeline: "B",
+    });
+    assert(retrievalOnly.mode === "retrieval_only" && !retrievalOnly.model, "expected retrieval-only without model");
+    assert(retrievalOnly.summary === "", "retrieval-only without model should have an empty summary");
+  } finally {
+    if (savedKey) process.env.OPENAI_API_KEY = savedKey;
+    else delete process.env.OPENAI_API_KEY;
+  }
+
   const first = await answerResearchQuery(healthcare, {
     persist: true,
     liveArxiv: false,
   });
+  assert(first.mode === "needs_clarification", "healthcare question should need clarification");
+  assert(first.summary === "", "clarification turn should have an empty summary");
+
   const result = await answerResearchQuery(formatting, {
     persist: true,
     liveArxiv: false,
@@ -124,7 +145,23 @@ async function main() {
     assert(stages.has(stage), `trace missing stage ${stage}`);
   }
 
-  console.log(JSON.stringify({ ok: true, mode: result.mode, traceId: result.traceId }, null, 2));
+  if (getLlmConfig()) {
+    assert(
+      typeof result.summary === "string" && result.summary.length > 0,
+      "model-backed answer should include a non-empty summary",
+    );
+    assert(result.answer.length > 0, "detailed answer should still be returned when summary is present");
+  } else {
+    assert(result.summary === "", "without OPENAI_API_KEY the summary should be empty");
+  }
+
+  console.log(
+    JSON.stringify(
+      { ok: true, mode: result.mode, summaryLength: result.summary.length, traceId: result.traceId },
+      null,
+      2,
+    ),
+  );
 }
 
 main().catch((err) => {
