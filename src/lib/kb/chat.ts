@@ -20,6 +20,7 @@ import {
   type ChatTurn,
 } from "@/lib/chat/session";
 import { answerResearchQuery } from "@/lib/research/pipeline";
+import { generateAnswerSummary } from "@/lib/research/answer-summary";
 import type { PipelineId } from "@/lib/research/types";
 
 export type { ChatCitation, ChatClaim } from "@/lib/kb/citations";
@@ -33,6 +34,8 @@ export { extractClaims, citationCheck };
 
 export type ChatAnswer = {
   answer: string;
+  /** Short LLM summary of the answer; empty when skipped or unavailable. */
+  summary: string;
   citations: ChatCitation[];
   claims: ChatClaim[];
   evidenceCount: number;
@@ -151,6 +154,7 @@ export async function answerWithKb(
   ): Promise<ChatAnswer> => {
     const result: ChatAnswer = {
       answer,
+      summary: "",
       citations: [],
       claims: [],
       evidenceCount: 0,
@@ -222,6 +226,7 @@ export async function answerWithKb(
     const answer = `Retrieved evidence (server does not see OPENAI_API_KEY — showing sources only).\n\n${bullets}`;
     const result: ChatAnswer = {
       answer,
+      summary: "",
       citations,
       claims: extractClaims(answer, citations),
       evidenceCount: hits.length,
@@ -290,8 +295,16 @@ export async function answerWithKb(
     completion.choices[0]?.message?.content?.trim() ||
     "No answer generated from evidence.";
 
+  const summary = await generateAnswerSummary({
+    question: retrievalQuery,
+    answer,
+    matrix: { rows: [] },
+    hits,
+  });
+
   const result: ChatAnswer = {
     answer,
+    summary,
     citations,
     claims: extractClaims(answer, citations),
     evidenceCount: hits.length,
