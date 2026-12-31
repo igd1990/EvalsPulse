@@ -28,6 +28,14 @@ Direct and broader passages are linked to the rubric question that covers the ph
 
 Full text without a known open license is used for the answer and not saved. The paper is fetched again when a later question needs it.
 
+## Search order
+
+The original question, a search for the effect it names, and the required rubrics run first. Supporting rubric searches wait until a direct or broader passage is found, then run only while searches, tokens and time remain. Questions that name no effect run them straight away.
+
+EQ02 (metric choice) is supporting when a question asks about one effect on a judge, such as prompt formatting or answer order. It stays required when the question asks about metrics, selection or comparison.
+
+If the evidence covers the effect but another required rubric is still open, the answer gives the main finding and lists that rubric on its own line.
+
 ## Registry
 
 - `registry/EQ01.json` … `registry/EQ20.json`
@@ -38,7 +46,7 @@ Paper-to-criterion maps start as `unreviewed`.
 
 ## Tracing
 
-Every chat turn writes a `ChatTrace` plus ordered `ChatTraceStage` and `ChatTraceCall` rows. The chat page does not show the trace. Each finished turn is also appended to `logs/chat-traces.log` as a readable step-by-step record. Rubric and evidence steps include the criterion question and the reason for required, supported, partial, missing, conflicting, or not applicable. For each fetched paper the log lists its blocks and tables, the passage ranking with reasons, and the findings that were kept or left out. It also shows the `phenomenonFit` of the passages, whether the sufficiency check, the answer and the verifier read the same ones, and each rejected claim with its reason. Set `EVALSPULSE_TRACE_DIR` to write the log somewhere else.
+Every chat turn writes a `ChatTrace` plus ordered `ChatTraceStage` and `ChatTraceCall` rows. The chat page does not show the trace. Each finished turn is also appended to `logs/chat-traces.log` as a readable step-by-step record. Rubric and evidence steps include the criterion question and the reason for required, supported, partial, missing, conflicting, or not applicable. For each fetched paper the log lists its blocks and tables, the passage ranking with reasons, and the findings that were kept or left out. It also shows the `phenomenonFit` of the passages, whether the sufficiency check, the answer and the verifier read the same ones, and each rejected claim with its reason. "Supporting searches" says which ones ran and what stopped the rest. "Time per stage" splits the whole turn by stage, with model calls and tokens. Set `EVALSPULSE_TRACE_DIR` to write the log somewhere else.
 
 `GET /api/chat/traces?sessionId=…` lists traces. `GET /api/chat/traces?traceId=…` returns one full trace.
 
@@ -58,6 +66,8 @@ npm run feedback:export
 ```
 
 `npm run check:paper-evidence` follows one paper from its HTML to the prompts, with arXiv and OpenAI stubbed. It needs no key. It shows that the right passages reach each step, not that a real model writes a good answer. Add `-- --offline` to skip the live paper.
+
+`npm run check:central-question` checks the search order, the token limit, the main finding line and the stage times. It needs no key or network.
 
 The 50-query research benchmark lives in `datasets/`. The older paper-recall cases remain in `evals/golden.json` as a retrieval regression check.
 
