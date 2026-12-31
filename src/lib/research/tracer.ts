@@ -153,7 +153,7 @@ export class QueryTracer {
       stage: "stage_timing",
       moduleName: "tracer",
       inputSummary: `${phases.length} phases`,
-      decision: `${(totalMs / 1000).toFixed(1)} s of ${(latencyBudgetMs / 1000).toFixed(0)} s, ${tokens} of ${tokenBudget} tokens`,
+      decision: `${(totalMs / 1000).toFixed(1)} s and ${tokens} tokens in total; local searches stop at ${(latencyBudgetMs / 1000).toFixed(0)} s or ${tokenBudget} tokens`,
       output: { totalMs, latencyBudgetMs, tokens, tokenBudget, phases },
       latencyMs: totalMs,
     });
