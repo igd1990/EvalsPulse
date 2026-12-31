@@ -239,7 +239,7 @@ export function isNamedPhenomenon(focus: PhenomenonFocus | null): focus is Pheno
 }
 
 export function splitSentences(text: string): string[] {
-  return text.split(/(?<=[^\d\s][.!?])\s+(?=[A-Z("“])|\n+/).map((sentence) => sentence.trim()).filter(Boolean);
+  return text.split(/(?<=\D[.!?])\s+(?=[A-Z("“])|\n+/).map((sentence) => sentence.trim()).filter(Boolean);
 }
 
 function varies(sentence: string, term: RegExp): boolean {
@@ -329,6 +329,9 @@ export function classifyText(
   return best;
 }
 
+/** Says what a paper will show or how it counted, so quoting it would report nothing. */
+const NOT_THE_RESULT_ITSELF = /\b(?:we (?:(?:then|also|next|further) )?(?:study|examine|investigate|test whether)|we will|future work|setups:)/i;
+
 /** The sentence in which a passage reports its closest result. */
 export function reportedResult(
   passage: { sectionPath?: string | null; text: string },
@@ -336,7 +339,7 @@ export function reportedResult(
 ): string | null {
   const rated = splitSentences(passage.text)
     .map((sentence) => ({ sentence, fit: sentenceFit(sentence, focus, passage.sectionPath ?? "") }))
-    .filter((row) => isFinding(row.fit))
+    .filter((row) => isFinding(row.fit) && !NOT_THE_RESULT_ITSELF.test(row.sentence))
     .sort((a, b) => fitRank(a.fit) - fitRank(b.fit));
   return rated[0]?.sentence ?? null;
 }

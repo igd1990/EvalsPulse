@@ -1,6 +1,6 @@
 import type { EvidenceHit } from "@/lib/kb/retrieve";
 import { claimOverlaps } from "@/lib/research/claim-lifecycle";
-import { isFinding, reportedResult, type PhenomenonFocus } from "@/lib/research/phenomenon";
+import { fitRank, isFinding, reportedResult, type PhenomenonFocus } from "@/lib/research/phenomenon";
 import type { EvidenceMatrix, RejectedClaim } from "@/lib/research/types";
 
 /** Required rubrics still open once a finding is in hand, other than the ones that cover the phenomenon. */
@@ -31,7 +31,8 @@ export function missingCentralFinding(
   if (!focus) return null;
   const cited = new Set([...answer.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1])));
   if (hits.some((hit, index) => cited.has(index + 1) && isFinding(hit.phenomenonFit))) return null;
-  for (const [index, hit] of hits.entries()) {
+  const closestFirst = [...hits.entries()].sort(([, a], [, b]) => fitRank(a.phenomenonFit) - fitRank(b.phenomenonFit));
+  for (const [index, hit] of closestFirst) {
     if (!isFinding(hit.phenomenonFit) || hit.passageRole === "table") continue;
     const quote = reportedResult(hit, focus);
     if (!quote || rejected.some((item) => claimOverlaps(quote, item.claim))) continue;

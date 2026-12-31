@@ -64,6 +64,23 @@ async function checkMetricRubric() {
   }
 }
 
+async function checkQuotedResult() {
+  const { analyzeQuery } = await import("../src/lib/research/query-analyzer");
+  const { phenomenonFocus, reportedResult } = await import("../src/lib/research/phenomenon");
+  const question = "Does answer order change LLM judge verdicts?";
+  const network = stubResearchNetwork({ candidate: CANDIDATE, html: "", reply: () => "{}" });
+  try {
+    const focus = phenomenonFocus(question, await analyzeQuery(question))!;
+    const quote = (text: string) => reportedResult({ sectionPath: "Results", text }, focus);
+    const promise = "We will show that position bias is less prominent in some cases in Section D.1 .";
+    const result = "We found all of them exhibit strong position bias.";
+    check("a sentence that only announces a result is not quoted", quote(promise) === null, String(quote(promise)));
+    check("the sentence that reports the result is quoted", quote(`${promise} ${result}`) === result, String(quote(`${promise} ${result}`)));
+  } finally {
+    network.restore();
+  }
+}
+
 type Scenario = {
   findingInKnowledgeBase: boolean;
   /** Tokens reported for each prompt or reply; a model call reports three of these. */
@@ -218,6 +235,7 @@ async function main() {
 
   try {
     await checkMetricRubric();
+    await checkQuotedResult();
     await checkFindingInKnowledgeBase();
     await checkLimits(readFileSync(resolve(fixture), "utf8"));
   } finally {
