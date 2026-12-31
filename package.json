@@ -32,6 +32,7 @@
     "check:context": "tsx scripts/context-check.ts",
     "check:trace": "tsx scripts/trace-check.ts",
     "check:paper-evidence": "tsx scripts/paper-evidence-check.ts",
+    "check:central-question": "tsx scripts/central-question-check.ts",
     "check:arxiv-extraction": "tsx scripts/arxiv-extraction-check.ts",
     "metrics:research": "tsx scripts/research-metrics.ts",
     "feedback:export": "tsx scripts/export-researcher-feedback.ts",

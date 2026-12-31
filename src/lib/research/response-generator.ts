@@ -32,10 +32,12 @@ function formatMatrix(matrix: EvidenceMatrix): string {
 export function retrievalOnlyAnswer(
   hits: EvidenceHit[],
   matrix: EvidenceMatrix,
+  secondary: string[] = [],
 ): string {
   const unresolved = matrix.rows
     .filter(
       (row) =>
+        !secondary.includes(row.criterionId) &&
         row.applicability === "required" &&
         (row.status === "missing" || row.status === "partial" || row.status === "conflicting"),
     )

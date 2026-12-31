@@ -6,8 +6,11 @@ import type {
   SelectedCriterion,
 } from "@/lib/research/types";
 import { completeJson } from "@/lib/research/llm";
+import { isNamedPhenomenon, phenomenonFocus } from "@/lib/research/phenomenon";
 import type { QueryTracer } from "@/lib/research/tracer";
 import type { BudgetState } from "@/lib/research/budgets";
+
+const ASKS_ABOUT_METRICS = /\b(metrics?|precision|recall|agreement|kappa|accuracy)\b/;
 
 function heuristicApplicability(
   rubric: RubricQuestion,
@@ -19,7 +22,7 @@ function heuristicApplicability(
   const pairwise = isPairwiseOrderQuestion(q);
 
   const requiredByKeyword: Record<string, RegExp> = {
-    EQ02: /\b(metrics?|precision|recall|agreement|kappa|accuracy)\b/,
+    EQ02: ASKS_ABOUT_METRICS,
     EQ03: /\b(hallucinations?|failure detection|false positives?|false negatives?|precision|recall)\b/,
     EQ04: /\b(human (labels?|judgments?|agreement)|agree with human)\b/,
     EQ05: /\b(pairwise|swap(?:ping)?|position bias|answer order|response order|order of (?:the |two )?answers)\b/,
@@ -207,6 +210,7 @@ export async function selectApplicableRubrics(
   // Failure-detection queries must keep EQ03; missing it is a selector failure.
   requireFailureDetection(selected, profile, query);
   requireHypothesisCriterion(selected, query, profile);
+  narrowMetricCriterion(selected, query, profile);
 
   const provenance = registry.map((rubric) => {
     const llmRow = byId.get(rubric.id);
@@ -279,6 +283,21 @@ function requireHypothesisCriterion(selected: SelectedCriterion[], query: string
   eq06.reason = "The query asks whether prompt formatting or another superficial cue changes the evaluation.";
 }
 
+/** A question about one effect on a judge needs evidence of that effect first, not of metric choice. */
+function narrowMetricCriterion(selected: SelectedCriterion[], query: string, profile: QueryProfile) {
+  const eq02 = selected.find((row) => row.id === "EQ02");
+  if (eq02?.applicability !== "required" || ASKS_ABOUT_METRICS.test(query.toLowerCase())) return;
+  if (["metric_selection", "evaluator_selection", "evaluator_comparison"].includes(profile.intent)) return;
+  const focus = phenomenonFocus(query, profile);
+  if (!isNamedPhenomenon(focus)) return;
+  const aboutJudge = /\b(?:judges?|evaluators?)\b/i.test(`${query} ${(profile.researchTarget ?? []).join(" ")}`);
+  if (profile.intent !== "evaluator_reliability" && !aboutJudge) return;
+  // Something required must still cover the effect itself.
+  if (!selected.some((row) => row.applicability === "required" && focus.criterionIds.includes(row.id))) return;
+  eq02.applicability = "supporting";
+  eq02.reason = `The query asks about ${focus.label}, so metric choice is background.`;
+}
+
 function requireFailureDetection(selected: SelectedCriterion[], profile: QueryProfile, query: string) {
   if (
     !(profile.intent === "failure_detection" || /hallucinations?|false negatives?|precision/i.test(query)) ||
@@ -306,6 +325,7 @@ export function selectRubricsByRule(profile: QueryProfile, query: string): Selec
   });
   requireFailureDetection(selected, profile, query);
   requireHypothesisCriterion(selected, query, profile);
+  narrowMetricCriterion(selected, query, profile);
   return selected;
 }
 

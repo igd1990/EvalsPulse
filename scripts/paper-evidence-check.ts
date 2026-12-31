@@ -6,6 +6,7 @@ import { join, resolve } from "path";
 import type { ArxivCandidate } from "../src/lib/kb/arxiv-search";
 import type { ArxivPaperPayload } from "../src/lib/kb/arxiv-fetch";
 import type { EvidenceHit } from "../src/lib/kb/retrieve";
+import { seedDistractors, stubResearchNetwork } from "./support/research-stub";
 
 /**
  * Follows one paper from its HTML to the prompts the models would see. Paper discovery is
@@ -200,30 +201,9 @@ async function checkSelection(paper: Loaded, testCase: Case) {
   check(`${label}: leaves out tables about something else`, wrong.length === 0, wrong.join(", "));
 }
 
-type Captured = { stage: string; prompt: string };
-
-function atomFeed(candidate: ArxivCandidate): string {
-  const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return `<feed><entry><id>http://arxiv.org/abs/${candidate.arxivId}${candidate.version ?? "v1"}</id><title>${escape(candidate.title)}</title><summary>${escape(candidate.abstract)}</summary><published>2024-08-23T00:00:00Z</published><author><name>A. Author</name></author></entry></feed>`;
-}
-
-function stageOf(system: string): string {
-  if (system.startsWith("Extract a structured")) return "analysis";
-  if (system.startsWith("Select evaluation rubric")) return "rubrics";
-  if (system.startsWith("Judge whether")) return "sufficiency";
-  if (system.startsWith("You are an independent verifier")) return "verification";
-  if (system.startsWith("You are EvalsPulse")) return "synthesis";
-  return "summary";
-}
-
 /** Answers arXiv and OpenAI requests, and records what each model stage was sent. */
 function stubNetwork(paper: Loaded, expected: PaperExpectation) {
-  const captured: Captured[] = [];
-  const pageFetches: string[] = [];
   const patterns = Object.values(expected.evidencePatterns);
-  const json = (value: unknown) =>
-    new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
-
   const reply = (stage: string, user: string): string => {
     if (stage === "analysis") return "{}";
     if (stage === "rubrics") return JSON.stringify({ criteria: [] });
@@ -265,71 +245,7 @@ function stubNetwork(paper: Loaded, expected: PaperExpectation) {
     return "A short summary.";
   };
 
-  const original = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input instanceof Request ? input.url : input);
-    if (url.includes("export.arxiv.org")) return new Response(atomFeed(paper.candidate), { status: 200 });
-    if (url.includes("arxiv.org/html/")) {
-      pageFetches.push(url);
-      return new Response(paper.html, { status: 200 });
-    }
-    if (url.includes("/embeddings")) {
-      const body = JSON.parse(String(init?.body)) as { input: string[]; encoding_format?: string };
-      const vector = new Float32Array(8).fill(0.5);
-      const embedding =
-        body.encoding_format === "base64" ? Buffer.from(vector.buffer).toString("base64") : [...vector];
-      return json({ object: "list", data: body.input.map((_, index) => ({ object: "embedding", index, embedding })) });
-    }
-    if (url.includes("/chat/completions")) {
-      const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> };
-      const stage = stageOf(body.messages[0].content);
-      captured.push({ stage, prompt: body.messages[1].content });
-      return json({
-        id: "stub",
-        object: "chat.completion",
-        choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: reply(stage, body.messages[1].content) } }],
-        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-      });
-    }
-    throw new Error(`Unexpected request to ${url}`);
-  }) as typeof fetch;
-  return { captured, pageFetches, restore: () => (globalThis.fetch = original) };
-}
-
-/** Knowledge base passages that share the question's words but never report the effect. */
-async function seedDistractors() {
-  const { prisma } = await import("../src/lib/db/prisma");
-  const { hashEmbed, LOCAL_EMBED_MODEL } = await import("../src/lib/kb/embed");
-  const filler =
-    "An LLM judge reads a prompt with the evaluation instructions. LLM judges give a judge verdict and an evaluation score. A superficial cue can lead to a misleading preference, so a controlled comparison is useful for LLM judges. The metric definition and the metric rationale describe the objective alignment of the evaluation. The prompt formatting of the judge follows the instructions.";
-  for (let index = 0; index < 6; index++) {
-    const doc = await prisma.researchDocument.create({
-      data: {
-        externalKey: `distractor:${index}`,
-        title: `LLM judges and evaluation prompt practice, part ${index + 1}`,
-        primaryUrl: `https://example.org/${index}`,
-        sourceKind: "other",
-        contentLevel: "full_text",
-        ingestStatus: "chunked",
-        tagsJson: JSON.stringify(["seed"]),
-      },
-    });
-    for (let chunk = 0; chunk < 2; chunk++) {
-      const text = `${filler} ${filler} Note ${index}-${chunk}.`;
-      await prisma.documentChunk.create({
-        data: {
-          documentId: doc.id,
-          chunkIndex: chunk,
-          sectionPath: "Overview",
-          text,
-          contentHash: `${index}-${chunk}`,
-          chunkerVersion: "test",
-          embeddingJson: JSON.stringify(hashEmbed(text)),
-          embeddingModel: LOCAL_EMBED_MODEL,
-        },
-      });
-    }
-  }
+  return stubResearchNetwork({ candidate: paper.candidate, html: paper.html, reply });
 }
 
 /** A paper with an open license is stored whole, and a later question can reach any part of it. */

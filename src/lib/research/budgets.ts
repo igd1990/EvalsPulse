@@ -35,9 +35,14 @@ export function createBudgetState(): BudgetState {
   return { startedAt: Date.now(), queriesUsed: 0, tokensUsed: 0, revisionsUsed: 0 };
 }
 
+/** The first limit this query has used up, or null while it can still search. */
+export function exhaustedLimit(state: BudgetState, budgets: ResearchBudgets): "time" | "search" | "token" | null {
+  if (Date.now() - state.startedAt >= budgets.latencyBudgetMs) return "time";
+  if (state.queriesUsed >= budgets.maxSearchQueries) return "search";
+  if (state.tokensUsed >= budgets.tokenBudget) return "token";
+  return null;
+}
+
 export function budgetExhausted(state: BudgetState, budgets: ResearchBudgets): boolean {
-  if (Date.now() - state.startedAt >= budgets.latencyBudgetMs) return true;
-  if (state.queriesUsed >= budgets.maxSearchQueries) return true;
-  if (state.tokensUsed >= budgets.tokenBudget) return true;
-  return false;
+  return exhaustedLimit(state, budgets) !== null;
 }

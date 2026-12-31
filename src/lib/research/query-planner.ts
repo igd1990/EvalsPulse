@@ -1,5 +1,6 @@
 import type { QueryProfile, SearchQuery, SelectedCriterion } from "@/lib/research/types";
 import { decompositionSearchTerms } from "@/lib/research/query-decomposition";
+import { phenomenonFocus } from "@/lib/research/phenomenon";
 import type { QueryTracer } from "@/lib/research/tracer";
 
 const SUBQUERY_HINTS: Record<string, string> = {
@@ -36,13 +37,25 @@ export function generateSearchQueries(
     {
       id: "q-original",
       kind: "original",
+      stage: "central",
       text: [query, ...decompositionSearchTerms(profile)].filter(Boolean).join(" "),
       objective,
     },
   ];
   if (options?.criterionSpecific !== false) {
-    for (const criterion of selected) {
-      if (criterion.applicability === "not_applicable") continue;
+    const focus = phenomenonFocus(query, profile);
+    if (focus) {
+      queries.push({
+        id: "q-phenomenon",
+        kind: "phenomenon",
+        stage: "central",
+        text: [...(profile.researchTarget ?? []), ...focus.searchTerms].join(" "),
+        objective: focus.label,
+      });
+    }
+    const wanted = selected.filter((row) => row.applicability !== "not_applicable");
+    const required = wanted.filter((row) => row.applicability === "required");
+    for (const criterion of [...required, ...wanted.filter((row) => !required.includes(row))]) {
       const hint = SUBQUERY_HINTS[criterion.id] ?? criterion.question;
       const text = [
         hint,
@@ -56,6 +69,7 @@ export function generateSearchQueries(
       queries.push({
         id: `q-${criterion.id}`,
         kind: "criterion",
+        stage: criterion.applicability === "required" ? "central" : "supporting",
         criterionId: criterion.id,
         text,
         objective: criterion.question,
@@ -66,7 +80,7 @@ export function generateSearchQueries(
     stage: "query_planning",
     moduleName: "queryPlanner",
     inputSummary: query,
-    decision: `${queries.length} search queries`,
+    decision: `${queries.filter((row) => row.stage === "central").length} central searches, ${queries.filter((row) => row.stage === "supporting").length} supporting`,
     output: queries,
     latencyMs: Date.now() - t0,
   });
@@ -81,6 +95,7 @@ export function generateGapQueries(
   return gaps.map((gap) => ({
     id: `gap-${gap.id}`,
     kind: "gap" as const,
+    stage: "central" as const,
     criterionId: gap.id,
     objective: gap.question,
     text: [

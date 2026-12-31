@@ -162,6 +162,7 @@ export function qualifyAnswer(
   matrix: EvidenceMatrix,
   verification: VerificationResult,
   hits: EvidenceHit[],
+  secondary: string[] = [],
 ): string {
   const supported = splitAnswerSentences(answer).filter((sentence) => {
     const cites = [...sentence.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]));
@@ -169,7 +170,7 @@ export function qualifyAnswer(
     return !verification.unsupportedClaims.some((claim) => claimOverlaps(sentence, claim.claim));
   });
   const gaps = matrix.rows.filter(
-    (row) => row.applicability === "required" && row.status !== "supported" && row.status !== "not_applicable",
+    (row) => row.applicability === "required" && row.status !== "supported" && row.status !== "not_applicable" && !secondary.includes(row.criterionId),
   );
   const lines = [
     "Verification did not accept the draft, so this reply keeps only claims tied to retrieved passages.",
@@ -182,19 +183,29 @@ export function qualifyAnswer(
       `Unresolved required gaps: ${gaps.map((row) => `${row.criterionId} (${row.status})`).join(", ")}.`,
     );
   }
+  if (secondary.length) lines.push(secondaryGapLine(matrix, secondary));
   if (verification.unsupportedClaims.length) {
     lines.push("The verifier rejected one or more claims, and those claims were removed from this reply.");
   }
   return lines.join("\n\n");
 }
 
+export function secondaryGapLine(matrix: EvidenceMatrix, ids: string[]): string {
+  const open = matrix.rows.filter((row) => ids.includes(row.criterionId));
+  return `Still open, separate from the main finding: ${open.map((row) => `${row.criterionId} (${row.status})`).join(", ")}.`;
+}
+
 export function finalizeAnswer(
   answer: string,
   matrix: EvidenceMatrix,
   verification: VerificationResult,
+  secondary: string[] = [],
 ): string {
   const gaps = matrix.rows.filter(
-    (row) => row.applicability === "required" && (row.status === "missing" || row.status === "partial"),
+    (row) =>
+      row.applicability === "required" &&
+      (row.status === "missing" || row.status === "partial") &&
+      !secondary.includes(row.criterionId),
   );
   const conflicts = matrix.rows.filter((row) => row.status === "conflicting");
   const extras: string[] = [];
@@ -203,6 +214,7 @@ export function finalizeAnswer(
       `Unresolved evidence gaps: ${gaps.map((row) => `${row.criterionId} (${row.status})`).join(", ")}. Missing means this retrieval did not establish the claim.`,
     );
   }
+  if (secondary.some((id) => !answer.includes(id))) extras.push(secondaryGapLine(matrix, secondary));
   if (conflicts.length && !/conflict/i.test(answer)) {
     extras.push(
       `Conflicting evidence: ${conflicts.map((row) => row.criterionId).join(", ")}.`,

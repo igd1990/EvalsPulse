@@ -2,6 +2,12 @@
 
 Each pull request adds its own entry here, on its own branch, so the entry lands with the change. Newest merge first; dates are merge dates in US Eastern time.
 
+## [#15](https://github.com/igd1990/EvalsPulse/pull/15) Search for the main question before related rubrics (2026-12-30)
+
+- Chat now searches for the question itself and the effect it names first. Searches for supporting rubrics wait until a relevant finding turns up. Metric choice (EQ02) is no longer required for questions about one effect on a judge, such as prompt formatting, unless they ask about metrics.
+- Answers give the main finding even when another rubric is still open, and list that rubric on a separate line.
+- `logs/chat-traces.log` shows the time and tokens each stage used. Added `npm run check:central-question`. The answers and model times have not been tested with an OpenAI key.
+
 ## [#14](https://github.com/igd1990/EvalsPulse/pull/14) Use a paper's findings and tables in chat answers (2026-12-30)
 
 - Chat now picks a fetched paper's passages by what the question asks about, including whole results tables and the limitations, instead of the start of its first sections. The evidence check, the answer, and the verifier read the same passages, and the answer says when a study changed more than the question asks about.

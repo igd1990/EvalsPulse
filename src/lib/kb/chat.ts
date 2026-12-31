@@ -51,6 +51,8 @@ export type ChatAnswer = {
   evidenceMatrix?: unknown;
   verification?: unknown;
   gaps?: string[];
+  /** The entries of `gaps` that do not concern the main finding. */
+  secondaryGaps?: string[];
   retrieveMs?: number;
   generateMs?: number;
   adaptiveRetrieval?: unknown;

@@ -22,15 +22,16 @@ import {
 import { freezeCriteria, selectApplicableRubrics } from "@/lib/research/rubric-selector";
 import { generateGapQueries, generateSearchQueries } from "@/lib/research/query-planner";
 import { generateTaskRubrics } from "@/lib/research/generated-rubrics";
-import type { EvidenceMatrix, SearchQuery, SelectedCriterion } from "@/lib/research/types";
+import type { EvidenceMatrix, SearchQuery } from "@/lib/research/types";
 import { hybridSearch } from "@/lib/research/evidence-retriever";
 import { classifyPassages, passageText, selectAnswerPassages } from "@/lib/research/answer-passages";
-import { missingStudyLimit, phenomenonFocus } from "@/lib/research/phenomenon";
+import { missingCentralFinding, secondaryGaps } from "@/lib/research/central-finding";
+import { isFinding, missingStudyLimit, phenomenonFocus } from "@/lib/research/phenomenon";
 import { extractEvidence, mergeAndDeduplicate } from "@/lib/research/evidence-extractor";
 import { assessEvidence, initializeMatrix } from "@/lib/research/evidence-matrix";
 import { applySufficiency } from "@/lib/research/evidence-sufficiency";
 import { detectRequiredGaps } from "@/lib/research/gap-detector";
-import { runAdaptiveRetrieval } from "@/lib/research/adaptive-retrieval";
+import { mergeHits, runAdaptiveRetrieval } from "@/lib/research/adaptive-retrieval";
 import { flushPaperCache } from "@/lib/kb/paper-cache";
 import { liveArxivEnabled } from "@/lib/research/budgets";
 import type { AdaptiveRetrievalStats } from "@/lib/research/types";
@@ -48,33 +49,12 @@ import {
   markRevision,
   stripRejectedClaims,
 } from "@/lib/research/claim-lifecycle";
-import { budgetExhausted, createBudgetState, getResearchBudgets } from "@/lib/research/budgets";
-import { QueryTracer } from "@/lib/research/tracer";
+import { budgetExhausted, createBudgetState, exhaustedLimit, getResearchBudgets } from "@/lib/research/budgets";
+import { inPhase, QueryTracer } from "@/lib/research/tracer";
 import type { PipelineId } from "@/lib/research/types";
 import { extractClaims, citationCheck, type ChatCitation } from "@/lib/kb/citations";
 import type { ChatAnswer } from "@/lib/kb/chat";
 import { generateAnswerSummary } from "@/lib/research/answer-summary";
-
-function takeBudgetedQueries(
-  queries: SearchQuery[],
-  selected: SelectedCriterion[],
-  remaining: number,
-): SearchQuery[] {
-  if (remaining <= 0) return [];
-  const required = new Set(
-    selected.filter((row) => row.applicability === "required").map((row) => row.id),
-  );
-  const original = queries.filter((query) => query.kind === "original");
-  const requiredQueries = queries.filter(
-    (query) => query.criterionId && required.has(query.criterionId),
-  );
-  const rest = queries.filter(
-    (query) =>
-      query.kind !== "original" &&
-      !(query.criterionId && required.has(query.criterionId)),
-  );
-  return [...original, ...requiredQueries, ...rest].slice(0, remaining);
-}
 
 /** Records whether the sufficiency check, the writer and the verifier read the same passages. */
 async function traceContextDiff(
@@ -352,7 +332,7 @@ export async function answerResearchQuery(
     });
   }
 
-  const profile = await analyzeQuery(retrievalQuery, { tracer, budget });
+  const profile = await inPhase(tracer, "query_analysis", () => analyzeQuery(retrievalQuery, { tracer, budget }));
   const clarify = needsClarification(retrievalQuery, profile);
   await tracer.stage({
     stage: "clarification",
@@ -383,15 +363,15 @@ export async function answerResearchQuery(
       generateMs: 0,
     });
   }
-  const selected = flags.generatedRubrics
-    ? await generateTaskRubrics(retrievalQuery, profile, { tracer, budget })
-    : flags.allRubrics
-      ? await selectApplicableRubrics(profile, retrievalQuery, {
-          mode: "all",
+  const selected = await inPhase(tracer, "rubric_selection", () =>
+    flags.generatedRubrics
+      ? generateTaskRubrics(retrievalQuery, profile, { tracer, budget })
+      : selectApplicableRubrics(profile, retrievalQuery, {
+          ...(flags.allRubrics ? { mode: "all" as const } : {}),
           tracer,
           budget,
-        })
-      : await selectApplicableRubrics(profile, retrievalQuery, { tracer, budget });
+        }),
+  );
 
   const frozen = freezeCriteria(selected);
   await tracer.stage({
@@ -416,40 +396,56 @@ export async function answerResearchQuery(
     searchQueries = [{ id: "q-original", kind: "original", text: retrievalQuery }];
   }
 
+  const supporting = searchQueries.filter((row) => row.stage === "supporting");
+  const supportingRun: string[] = [];
+  let supportingLimit: ReturnType<typeof exhaustedLimit> = null;
+  searchQueries = searchQueries.filter((row) => row.stage !== "supporting");
+  const search = (queries: SearchQuery[], phase: string) =>
+    inPhase(tracer, phase, () =>
+      hybridSearch(queries, { retrievalMode, filters: options.filters, tracer, budget, budgets }),
+    );
+  // Questions without a named effect have no fit to wait for, so their supporting searches run at once.
+  const findingInHand = (found: EvidenceHit[]) => !focus || found.some((hit) => isFinding(hit.phenomenonFit));
+  /** Costs searches but no tokens, and runs before the evidence check so that one check covers both. */
+  const addSupporting = async (found: EvidenceHit[], reserve = 0): Promise<EvidenceHit[]> => {
+    if (!supporting.length || !findingInHand(found)) return found;
+    supportingLimit = exhaustedLimit(budget, budgets);
+    if (supportingLimit) return found;
+    const batch = supporting.slice(0, Math.max(0, budgets.maxSearchQueries - budget.queriesUsed - reserve));
+    if (!batch.length) return found;
+    const usedBefore = budget.queriesUsed;
+    const added = await search(batch, "supporting_search");
+    supportingRun.push(...supporting.splice(0, budget.queriesUsed - usedBefore).map((row) => row.id));
+    supportingLimit = exhaustedLimit(budget, budgets);
+    return classifyPassages(mergeHits(found, added), focus, tracer);
+  };
+
   let priorGain = measureEvidence(matrix, hits, retrievalQuery);
   for (let round = 0; round < rounds; round++) {
     if (budgetExhausted(budget, budgets)) break;
     const remaining = budgets.maxSearchQueries - budget.queriesUsed;
     const reserve = flags.gaps && round === 0 ? Math.min(4, Math.max(0, remaining - 1)) : 0;
-    searchQueries = takeBudgetedQueries(searchQueries, frozen, remaining - reserve);
+    searchQueries = searchQueries.slice(0, Math.max(0, remaining - reserve));
     if (searchQueries.length === 0) break;
     const beforeIds = hits.map((hit) => hit.chunkId);
     const beforeStatus = matrix.rows.map((row) => `${row.criterionId}:${row.status}`);
-    const found = await hybridSearch(searchQueries, {
-      retrievalMode,
-      filters: options.filters,
-      tracer,
-      budget,
-      budgets,
-    });
-    const byId = new Map(hits.map((hit) => [hit.chunkId, hit]));
-    for (const hit of found) {
-      const prev = byId.get(hit.chunkId);
-      if (!prev || hit.score > prev.score) byId.set(hit.chunkId, hit);
-    }
-    hits = await classifyPassages([...byId.values()].sort((a, b) => b.score - a.score), focus, tracer);
+    const found = await search(searchQueries, "central_search");
+    hits = await addSupporting(await classifyPassages(mergeHits(hits, found), focus, tracer), reserve);
     const extracted = extractEvidence(hits, frozen, tracer);
     evidence = mergeAndDeduplicate(evidence, extracted);
     matrix = assessEvidence(frozen, evidence, tracer, profile.domain);
-    matrix = await applySufficiency({
-      query: retrievalQuery,
-      profile,
-      selected: frozen,
-      matrix,
-      hits,
-      tracer,
-      budget,
-    });
+    const relevance = matrix;
+    matrix = await inPhase(tracer, "evidence_check", () =>
+      applySufficiency({
+        query: retrievalQuery,
+        profile,
+        selected: frozen,
+        matrix: relevance,
+        hits,
+        tracer,
+        budget,
+      }),
+    );
     const nextGain = measureEvidence(matrix, hits, retrievalQuery);
     const improved = evidenceImproved(priorGain, nextGain);
     await tracer.stage({
@@ -486,6 +482,7 @@ export async function answerResearchQuery(
       evidence,
       matrix,
       liveArxiv: options.liveArxiv ?? liveArxivEnabled(),
+      addSupporting,
       deadlineMs: budgets.externalRetrievalBudgetMs,
       tracer,
       budget,
@@ -496,9 +493,34 @@ export async function answerResearchQuery(
     if (expanded.stats.fallbackInvoked) adaptive = expanded.stats;
   }
 
+  if (supportingRun.length || supporting.length) {
+    const stopped = !findingInHand(hits)
+      ? "no direct or broader evidence was found"
+      : supportingLimit
+        ? `the ${supportingLimit} budget was used up`
+        : "the rest of the search budget was kept for required gaps";
+    await tracer.stage({
+      stage: "supporting_search",
+      moduleName: "pipeline",
+      inputSummary: `${supportingRun.length + supporting.length} supporting searches planned`,
+      decision: supporting.length
+        ? `${supportingRun.length} ran, ${supporting.length} did not: ${stopped}`
+        : `all ${supportingRun.length} ran`,
+      output: {
+        ran: supportingRun,
+        notRun: supporting.map((row) => row.id),
+        queriesUsed: budget.queriesUsed,
+        maxSearchQueries: budgets.maxSearchQueries,
+        tokensUsed: budget.tokensUsed,
+        tokenBudget: budgets.tokenBudget,
+      },
+      latencyMs: 0,
+    });
+  }
+
   const retrieveMs = Date.now() - tRetrieve;
   if (options.deferCacheWrite !== true) {
-    const written = await flushPaperCache();
+    const written = await inPhase(tracer, "save_papers", () => flushPaperCache());
     if (written > 0) {
       await tracer.stage({
         stage: "cache_write",
@@ -537,18 +559,21 @@ export async function answerResearchQuery(
     latencyMs: 0,
   });
   const tGen = Date.now();
+  const secondary = secondaryGaps(matrix, focus, answerHits);
   let generated = getLlmConfig()
-    ? await synthesizeAnswer({
-        query: retrievalQuery,
-        profile,
-        selected: frozen,
-        matrix,
-        hits: answerHits,
-        studyLimit,
-        tracer,
-        budget,
-      })
-    : { answer: retrievalOnlyAnswer(answerHits, matrix), model: null };
+    ? await inPhase(tracer, "write_answer", () =>
+        synthesizeAnswer({
+          query: retrievalQuery,
+          profile,
+          selected: frozen,
+          matrix,
+          hits: answerHits,
+          studyLimit,
+          tracer,
+          budget,
+        }),
+      )
+    : { answer: retrievalOnlyAnswer(answerHits, matrix, secondary), model: null };
 
   let claims = extractClaimRecords(generated.answer, citations);
   await tracer.stage({
@@ -559,14 +584,11 @@ export async function answerResearchQuery(
     output: claims,
     latencyMs: 0,
   });
-  let verification = await verifyResponse({
-    answer: generated.answer,
-    selected: frozen,
-    matrix,
-    hits: answerHits,
-    tracer,
-    budget,
-  });
+  const verify = (answer: string) =>
+    inPhase(tracer, "verify", () =>
+      verifyResponse({ answer, selected: frozen, matrix, hits: answerHits, tracer, budget }),
+    );
+  let verification = await verify(generated.answer);
   await traceContextDiff(tracer, matrix.context, answerHits);
   claims = applyVerification(claims, verification);
   await tracer.stage({
@@ -585,29 +607,25 @@ export async function answerResearchQuery(
   ) {
     budget.revisionsUsed += 1;
     const priorClaims = claims;
-    generated = await synthesizeAnswer({
-      query: retrievalQuery,
-      profile,
-      selected: frozen,
-      matrix,
-      hits: answerHits,
-      tracer,
-      budget,
-      studyLimit,
-      revisionNotes: [
-        verification.notes,
-        ...verification.unsupportedClaims.map((item) => (item.claim ? `Remove "${item.claim}": ${item.reason}` : item.reason)),
-      ].join("\n"),
-    });
+    const revisionNotes = [
+      verification.notes,
+      ...verification.unsupportedClaims.map((item) => (item.claim ? `Remove "${item.claim}": ${item.reason}` : item.reason)),
+    ].join("\n");
+    generated = await inPhase(tracer, "revise_answer", () =>
+      synthesizeAnswer({
+        query: retrievalQuery,
+        profile,
+        selected: frozen,
+        matrix,
+        hits: answerHits,
+        tracer,
+        budget,
+        studyLimit,
+        revisionNotes,
+      }),
+    );
     claims = markRevision(priorClaims, generated.answer);
-    verification = await verifyResponse({
-      answer: generated.answer,
-      selected: frozen,
-      matrix,
-      hits: answerHits,
-      tracer,
-      budget,
-    });
+    verification = await verify(generated.answer);
     claims = applyVerification(extractClaimRecords(generated.answer, citations), verification);
     await tracer.stage({
       stage: "claim_reverify",
@@ -621,14 +639,17 @@ export async function answerResearchQuery(
 
   const gateFailed = Boolean(generated.model) && verification.requiresRevision;
   let answer = gateFailed
-    ? qualifyAnswer(generated.answer, matrix, verification, answerHits)
-    : finalizeAnswer(generated.answer, matrix, verification);
+    ? qualifyAnswer(generated.answer, matrix, verification, answerHits, secondary)
+    : finalizeAnswer(generated.answer, matrix, verification, secondary);
   claims = finalizeClaims(claims, answer);
   const escaped = generated.model ? escapedClaims(claims) : [];
   if (escaped.length) {
     answer = stripRejectedClaims(answer, claims);
     claims = finalizeClaims(claims, answer);
   }
+  // The keyless reply only lists sources, so it always leads with the finding.
+  const mainFinding = missingCentralFinding(generated.model ? answer : "", focus, answerHits, verification.unsupportedClaims);
+  if (mainFinding) answer = `${mainFinding}\n\n${answer}`;
   const unstatedLimit = missingStudyLimit(answer, focus, fits);
   if (unstatedLimit) answer = `${answer}\n\n${unstatedLimit}`;
   await tracer.stage({
@@ -666,14 +687,9 @@ export async function answerResearchQuery(
 
   const summary =
     generated.model && answerHits.length > 0
-      ? await generateAnswerSummary({
-          question: retrievalQuery,
-          answer,
-          matrix,
-          hits: answerHits,
-          tracer,
-          budget,
-        })
+      ? await inPhase(tracer, "summarize", () =>
+          generateAnswerSummary({ question: retrievalQuery, answer, matrix, hits: answerHits, tracer, budget }),
+        )
       : "";
 
   return finish({
@@ -694,6 +710,7 @@ export async function answerResearchQuery(
     evidenceMatrix: matrix,
     verification,
     gaps,
+    secondaryGaps: secondary,
     retrieveMs,
     generateMs: Date.now() - tGen,
     adaptiveRetrieval: adaptive,
