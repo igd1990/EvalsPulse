@@ -205,4 +205,4 @@ Docs:
 
 ## License
 
-MIT
+MIT License. Copyright (c) 2026 Indraroop Ghosh Dastidar.
