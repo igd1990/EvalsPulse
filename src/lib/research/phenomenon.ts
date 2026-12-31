@@ -329,6 +329,18 @@ export function classifyText(
   return best;
 }
 
+/** The sentence in which a passage reports its closest result. */
+export function reportedResult(
+  passage: { sectionPath?: string | null; text: string },
+  focus: PhenomenonFocus,
+): string | null {
+  const rated = splitSentences(passage.text)
+    .map((sentence) => ({ sentence, fit: sentenceFit(sentence, focus, passage.sectionPath ?? "") }))
+    .filter((row) => isFinding(row.fit))
+    .sort((a, b) => fitRank(a.fit) - fitRank(b.fit));
+  return rated[0]?.sentence ?? null;
+}
+
 /** The limit to state when an answer relies on broader evidence, unless it already does. */
 export function missingStudyLimit(answer: string, focus: PhenomenonFocus | null, fits: Array<PhenomenonFit | undefined>): string | null {
   if (!focus?.limit || !fits.includes("broader")) return null;

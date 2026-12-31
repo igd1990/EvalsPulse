@@ -60,7 +60,9 @@ export type SelectedCriterion = {
 
 export type SearchQuery = {
   id: string;
-  kind: "original" | "criterion" | "gap";
+  kind: "original" | "phenomenon" | "criterion" | "gap";
+  /** Supporting searches wait until the central ones have found evidence. */
+  stage?: "central" | "supporting";
   criterionId?: string;
   text: string;
   objective?: string;

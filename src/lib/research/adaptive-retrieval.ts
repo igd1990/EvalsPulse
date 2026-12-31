@@ -33,10 +33,10 @@ import type {
   QueryProfile,
   SelectedCriterion,
 } from "@/lib/research/types";
-import type { QueryTracer } from "@/lib/research/tracer";
+import { inPhase, type QueryTracer } from "@/lib/research/tracer";
 import type { BudgetState } from "@/lib/research/budgets";
 
-function mergeHits(existing: EvidenceHit[], incoming: EvidenceHit[]): EvidenceHit[] {
+export function mergeHits(existing: EvidenceHit[], incoming: EvidenceHit[]): EvidenceHit[] {
   const byId = new Map(existing.map((hit) => [hit.chunkId, hit]));
   for (const hit of incoming) {
     const prev = byId.get(hit.chunkId);
@@ -81,7 +81,7 @@ async function reassess(input: {
   const evidence = mergeAndDeduplicate(input.evidence, extracted);
   const { assessEvidence } = await import("@/lib/research/evidence-matrix");
   const relevance = assessEvidence(input.selected, evidence, input.tracer, input.profile.domain);
-  const matrix = await applySufficiency({
+  const matrix = await inPhase(input.tracer, "evidence_check", () => applySufficiency({
     query: input.query,
     profile: input.profile,
     selected: input.selected,
@@ -89,7 +89,7 @@ async function reassess(input: {
     hits: input.hits,
     tracer: input.tracer,
     budget: input.budget,
-  });
+  }));
   const gaps = detectRequiredGaps(input.selected, matrix, input.tracer);
   return { evidence, matrix, gaps };
 }
@@ -102,6 +102,8 @@ export async function runAdaptiveRetrieval(input: {
   evidence: EvidenceRecord[];
   matrix: EvidenceMatrix;
   liveArxiv: boolean;
+  /** Adds supporting passages once a finding is in hand, before the next evidence check. */
+  addSupporting?: (hits: EvidenceHit[]) => Promise<EvidenceHit[]>;
   deadlineMs: number;
   tracer?: QueryTracer;
   budget?: BudgetState;
@@ -114,6 +116,7 @@ export async function runAdaptiveRetrieval(input: {
   const t0 = Date.now();
   const deadlineAt = t0 + input.deadlineMs;
   const focus = phenomenonFocus(input.query, input.profile);
+  const addSupporting = input.addSupporting ?? (async (found: EvidenceHit[]) => found);
   let hits = input.hits;
   let evidence = input.evidence;
   let matrix = input.matrix;
@@ -153,7 +156,7 @@ export async function runAdaptiveRetrieval(input: {
     });
     const held = new Set(hits.map((hit) => hit.chunkId));
     if (cached.some((hit) => !held.has(hit.chunkId))) {
-      hits = await classifyPassages(mergeHits(hits, cached), focus, input.tracer);
+      hits = await addSupporting(await classifyPassages(mergeHits(hits, cached), focus, input.tracer));
       const next = await reassess({
         query: input.query,
         profile: input.profile,
@@ -185,9 +188,9 @@ export async function runAdaptiveRetrieval(input: {
     const beforeStatus = matrix.rows.map((row) => `${row.criterionId}:${row.status}`);
     let payload;
     try {
-      payload = await fetchArxivPaper(candidate.arxivId, {
-        preferFullText: deadlineAt - Date.now() > FULL_TEXT_MIN_MS,
-      });
+      payload = await inPhase(input.tracer, "paper_fetch", () =>
+        fetchArxivPaper(candidate.arxivId, { preferFullText: deadlineAt - Date.now() > FULL_TEXT_MIN_MS }),
+      );
     } catch (err) {
       await input.tracer?.stage({
         stage: "selective_fetch",
@@ -232,7 +235,7 @@ export async function runAdaptiveRetrieval(input: {
     });
     await tracePaperSelection(input.tracer, candidate.arxivId, selection);
     if (stored && !passages.some(hasFullText)) return false;
-    hits = await classifyPassages(hits, focus, input.tracer);
+    hits = await addSupporting(await classifyPassages(hits, focus, input.tracer));
     const next = await reassess({
       query: input.query,
       profile: input.profile,
@@ -283,7 +286,9 @@ export async function runAdaptiveRetrieval(input: {
     const searchStarted = Date.now();
     let candidates: ArxivCandidate[] = [];
     try {
-      candidates = await searchArxivAbstracts(searchQuery, { maxResults: 20, deadlineAt });
+      candidates = await inPhase(input.tracer, "arxiv_search", () =>
+        searchArxivAbstracts(searchQuery, { maxResults: 20, deadlineAt }),
+      );
       stats.liveSearch = true;
     } catch (err) {
       await input.tracer?.stage({

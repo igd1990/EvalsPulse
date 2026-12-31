@@ -85,6 +85,8 @@ const STAGE_TITLES: Record<string, string> = {
   paper_result_select: "Finding selection",
   evidence_phenomenon_classify: "Phenomenon fit",
   evidence_context_diff: "Evidence shown to each stage",
+  supporting_search: "Supporting searches",
+  stage_timing: "Time per stage",
   adaptive_retrieval: "Adaptive retrieval",
   cache_write: "Cache write",
   synthesis: "Answer writing",
@@ -274,6 +276,24 @@ function paperLines(stage: string, decision: string, output: unknown): string[] 
       ),
     ];
   }
+  if (stage === "supporting_search") {
+    return [
+      decision,
+      listOf(result.ran) ? `  Ran: ${listOf(result.ran)}` : "",
+      listOf(result.notRun) ? `  Not run: ${listOf(result.notRun)}` : "",
+      `  Used by then: ${String(result.queriesUsed)} of ${String(result.maxSearchQueries)} searches, ${String(result.tokensUsed)} of ${String(result.tokenBudget)} tokens`,
+    ].filter(Boolean);
+  }
+  if (stage === "stage_timing") {
+    return [
+      decision,
+      ...asRows(result.phases).map((row) => {
+        const calls = Number(row.modelCalls);
+        const usage = calls ? `, ${calls} model ${calls === 1 ? "call" : "calls"}, ${String(row.promptTokens)}/${String(row.completionTokens)} tokens` : "";
+        return `  ${String(row.phase).replace(/_/g, " ")}: ${duration(Number(row.ms))}${usage}`;
+      }),
+    ];
+  }
   if (stage === "paper_passage_rank") return [decision, ...rankedLines(asRows(result.ranked), 15)];
   if (stage === "paper_result_select") {
     return [
@@ -386,7 +406,8 @@ function humanDecision(stage: string, decision: string, output: unknown): string
         if (!row) return [];
         return [
           `${String(row.id ?? "search")}: ${String(row.text ?? "")}`,
-          row.criterionId ? `  Target rubric: ${String(row.criterionId)}` : "  Target rubric: original question",
+          row.criterionId ? `  Target rubric: ${String(row.criterionId)}` : `  Target: ${row.kind === "phenomenon" ? "the phenomenon" : "original question"}`,
+          row.stage === "supporting" ? "  Runs after direct or broader evidence is found" : "",
           row.objective ? `  Objective: ${String(row.objective)}` : "",
         ].filter(Boolean);
       });

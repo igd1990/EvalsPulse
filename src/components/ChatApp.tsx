@@ -43,6 +43,7 @@ type ChatTurnView = {
   evidenceMatrix?: { rows?: MatrixRow[] };
   verification?: { requiresRevision?: boolean; notes?: string; unsupportedClaims?: Array<{ claim: string; reason: string; passageIds: string[] }> };
   gaps?: string[];
+  secondaryGaps?: string[];
 };
 
 function citationHref(citation: Citation | undefined, anchorId: string): string | null {
@@ -187,7 +188,8 @@ export function ChatApp({
           selectedCriteria: data.selectedCriteria ?? [],
           evidenceMatrix: data.evidenceMatrix,
           verification: data.verification,
-          gaps: data.gaps ?? [],
+          gaps: (data.gaps ?? []).filter((id: string) => !(data.secondaryGaps ?? []).includes(id)),
+          secondaryGaps: data.secondaryGaps ?? [],
         },
       ]);
     } catch (err) {
@@ -383,6 +385,9 @@ export function ChatApp({
             ) : null}
             {turn.gaps && turn.gaps.length > 0 ? (
               <p className="chat-meta">Unresolved gaps: {turn.gaps.join(", ")}</p>
+            ) : null}
+            {turn.secondaryGaps && turn.secondaryGaps.length > 0 ? (
+              <p className="chat-meta">Still open, separate from the main finding: {turn.secondaryGaps.join(", ")}</p>
             ) : null}
             {turn.evidenceMatrix?.rows?.some((row) => row.status === "conflicting") ? (
               <p className="chat-meta">

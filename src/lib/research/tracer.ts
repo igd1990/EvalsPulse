@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { shouldStoreChatQueries } from "@/lib/chat/session";
+import { getResearchBudgets } from "@/lib/research/budgets";
 import {
   appendReadableTrace,
   formatReadableTrace,
@@ -40,6 +41,8 @@ const SPAN_NAMES: Record<string, string> = {
   paper_result_select: "paper.result.select",
   evidence_phenomenon_classify: "evidence.phenomenon.classify",
   evidence_context_diff: "evidence.context.diff",
+  supporting_search: "search.supporting",
+  stage_timing: "query.timing",
   evidence_extraction: "passage.select",
   evidence_matrix: "evidence.assess",
   evidence_sufficiency: "sufficiency.check",
@@ -78,6 +81,13 @@ export type TraceStageInput = {
   status?: string;
 };
 
+export type PhaseTiming = { phase: string; ms: number; modelCalls: number; promptTokens: number; completionTokens: number };
+
+/** Runs a step and charges its time and tokens to a named phase. */
+export function inPhase<T>(tracer: QueryTracer | undefined, phase: string, run: () => Promise<T>): Promise<T> {
+  return tracer ? tracer.during(phase, run) : run();
+}
+
 export class QueryTracer {
   readonly sessionId: string;
   readonly persist: boolean;
@@ -92,6 +102,11 @@ export class QueryTracer {
   private rootSpanId = `span_${Math.random().toString(36).slice(2, 10)}`;
   private spanCount = 0;
 
+  private readonly startedAt = Date.now();
+  private phase = "other";
+  private phaseStartedAt = this.startedAt;
+  private phases = new Map<string, PhaseTiming>();
+
   constructor(sessionId: string, persist: boolean) {
     this.sessionId = sessionId;
     this.persist = persist;
@@ -100,6 +115,48 @@ export class QueryTracer {
 
   get id(): string | null {
     return this.traceId;
+  }
+
+  private current(): PhaseTiming {
+    const known = this.phases.get(this.phase);
+    if (known) return known;
+    const created = { phase: this.phase, ms: 0, modelCalls: 0, promptTokens: 0, completionTokens: 0 };
+    this.phases.set(this.phase, created);
+    return created;
+  }
+
+  private switchPhase(phase: string) {
+    const now = Date.now();
+    this.current().ms += now - this.phaseStartedAt;
+    this.phase = phase;
+    this.phaseStartedAt = now;
+  }
+
+  /** A nested phase pauses the outer one, so the phases add up to the whole run. */
+  async during<T>(phase: string, run: () => Promise<T>): Promise<T> {
+    const outer = this.phase;
+    this.switchPhase(phase);
+    try {
+      return await run();
+    } finally {
+      this.switchPhase(outer);
+    }
+  }
+
+  private async recordTiming(): Promise<void> {
+    this.switchPhase(this.phase);
+    const totalMs = Date.now() - this.startedAt;
+    const { latencyBudgetMs, tokenBudget } = getResearchBudgets();
+    const phases = [...this.phases.values()].sort((a, b) => b.ms - a.ms);
+    const tokens = phases.reduce((sum, row) => sum + row.promptTokens + row.completionTokens, 0);
+    await this.stage({
+      stage: "stage_timing",
+      moduleName: "tracer",
+      inputSummary: `${phases.length} phases`,
+      decision: `${(totalMs / 1000).toFixed(1)} s of ${(latencyBudgetMs / 1000).toFixed(0)} s, ${tokens} of ${tokenBudget} tokens`,
+      output: { totalMs, latencyBudgetMs, tokens, tokenBudget, phases },
+      latencyMs: totalMs,
+    });
   }
 
   private text(value: string | null | undefined): string | null {
@@ -175,6 +232,12 @@ export class QueryTracer {
   }
 
   async call(input: TraceCallInput): Promise<void> {
+    if (input.kind === "llm") {
+      const phase = this.current();
+      phase.modelCalls += 1;
+      phase.promptTokens += input.promptTokens ?? 0;
+      phase.completionTokens += input.completionTokens ?? 0;
+    }
     this.calls.push({
       stage: input.stage,
       kind: input.kind,
@@ -222,6 +285,7 @@ export class QueryTracer {
     claims?: unknown;
     gaps?: unknown;
   }): Promise<string | null> {
+    await this.recordTiming();
     const gaps = Array.isArray(input.gaps) ? input.gaps.map(String) : [];
     if (this.traceId) {
       await exportSpans(
