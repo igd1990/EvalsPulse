@@ -1,5 +1,5 @@
 import type { ChatCitation } from "@/lib/kb/citations";
-import type { VerificationResult } from "@/lib/research/types";
+import type { RejectedClaim, VerificationResult } from "@/lib/research/types";
 
 export type ClaimVerdict = "supported" | "unsupported" | "unverified";
 
@@ -7,7 +7,7 @@ export type ClaimRecord = {
   claim_id: string;
   claim: string;
   evidence_refs: string[];
-  verification: { verdict: ClaimVerdict; reason: string };
+  verification: { verdict: ClaimVerdict; reason: string; rejected?: RejectedClaim };
   revision_action: "keep" | "rewrite" | "remove" | "none";
   finalization_action: "kept" | "excluded" | "pending";
   present_in_final_answer: boolean;
@@ -25,18 +25,29 @@ function sentences(answer: string): string[] {
 }
 
 function normalize(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9%.\s]/g, " ").replace(/\s+/g, " ").trim();
+  return text
+    .toLowerCase()
+    .replace(/\[\d+(?:\s*,\s*\d+)*\]/g, " ")
+    .replace(/[^a-z0-9%.\s]/g, " ")
+    .replace(/\.(?!\d)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
+const NEGATION = /\b(?:not|no|never|cannot|without|neither|nor)\b|n['’]t\b/i;
+
+/** Whether a sentence makes the claim. A sentence that denies the claim does not. */
 export function claimOverlaps(sentence: string, claim: string): boolean {
   const left = normalize(sentence);
   const right = normalize(claim);
   if (!left || !right) return false;
-  if (left.includes(right) || right.includes(left)) return true;
-  const tokens = right.split(" ").filter((token) => token.length > 3 || /\d/.test(token));
+  if (NEGATION.test(sentence) !== NEGATION.test(claim)) return false;
+  if (` ${left} `.includes(` ${right} `) || ` ${right} `.includes(` ${left} `)) return true;
+  const tokens = [...new Set(right.split(" ").filter((token) => token.length > 3 || /\d/.test(token)))];
   if (tokens.length === 0) return false;
-  const hits = tokens.filter((token) => left.includes(token)).length;
-  return hits >= Math.min(3, tokens.length);
+  const words = new Set(left.split(" "));
+  const shared = tokens.filter((token) => words.has(token)).length;
+  return shared >= Math.max(Math.min(3, tokens.length), Math.ceil(tokens.length * 0.6));
 }
 
 export function extractClaimRecords(answer: string, citations: ChatCitation[]): ClaimRecord[] {
@@ -58,11 +69,11 @@ export function extractClaimRecords(answer: string, citations: ChatCitation[]): 
 
 export function applyVerification(claims: ClaimRecord[], verification: VerificationResult): ClaimRecord[] {
   return claims.map((claim) => {
-    const rejected = verification.unsupportedClaims.find((item) => claimOverlaps(claim.claim, item));
+    const rejected = verification.unsupportedClaims.find((item) => claimOverlaps(claim.claim, item.claim));
     if (rejected) {
       return {
         ...claim,
-        verification: { verdict: "unsupported", reason: rejected },
+        verification: { verdict: "unsupported", reason: rejected.reason, rejected },
         revision_action: "remove",
       };
     }
@@ -96,8 +107,9 @@ export function markRevision(before: ClaimRecord[], revisedAnswer: string): Clai
 }
 
 export function finalizeClaims(claims: ClaimRecord[], finalAnswer: string): ClaimRecord[] {
+  const final = sentences(finalAnswer);
   return claims.map((claim) => {
-    const present = finalAnswer.includes(claim.claim) || claimOverlaps(finalAnswer, claim.claim);
+    const present = finalAnswer.includes(claim.claim) || final.some((sentence) => claimOverlaps(sentence, claim.claim));
     const rejected = claim.verification.verdict === "unsupported";
     return {
       ...claim,
@@ -116,7 +128,21 @@ export function escapedClaims(claims: ClaimRecord[]): ClaimRecord[] {
 export function stripRejectedClaims(answer: string, claims: ClaimRecord[]): string {
   const rejected = claims.filter((claim) => claim.verification.verdict === "unsupported");
   if (rejected.length === 0) return answer;
-  return sentences(answer)
-    .filter((sentence) => !rejected.some((claim) => claimOverlaps(sentence, claim.claim) || claimOverlaps(sentence, claim.verification.reason)))
-    .join(" ");
+  const makesRejectedClaim = (sentence: string) =>
+    rejected.some(
+      (claim) =>
+        claimOverlaps(sentence, claim.claim) || claimOverlaps(sentence, claim.verification.rejected?.claim ?? ""),
+    );
+  return answer
+    .split(/\n{2,}/)
+    .map((paragraph) =>
+      paragraph
+        .split("\n")
+        .map((line) => ({ line, kept: sentences(line).filter((sentence) => !makesRejectedClaim(sentence)).join(" ") }))
+        .filter(({ line, kept }) => kept || !line.trim())
+        .map(({ kept }) => kept)
+        .join("\n"),
+    )
+    .filter((paragraph) => paragraph.trim())
+    .join("\n\n");
 }

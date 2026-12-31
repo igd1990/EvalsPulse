@@ -1,3 +1,4 @@
+import type { PhenomenonFit } from "@/lib/research/phenomenon";
 import { prisma } from "@/lib/db/prisma";
 import {
   cosine,
@@ -32,6 +33,12 @@ export type EvidenceHit = {
   year: number | null;
   paperVersion: string | null;
   citationKey: string;
+  contentLevel?: string;
+  passageRole?: "abstract" | "finding" | "table" | "setup" | "limitation" | "context";
+  phenomenonFit?: PhenomenonFit;
+  phenomenonReason?: string;
+  /** Rubric questions this phenomenon belongs to, whatever words the passage uses. */
+  phenomenonCriteria?: string[];
 };
 
 /** Lightweight aliases so practitioners can name papers colloquially. */
@@ -232,6 +239,7 @@ export async function retrieveEvidence(
           primaryUrl: true,
           year: true,
           version: true,
+          contentLevel: true,
         },
       },
     },
@@ -306,6 +314,7 @@ export async function retrieveEvidence(
       citationKey: arxivId
         ? `arXiv:${arxivId}#${chunk.sectionPath ?? "chunk"}-${chunk.chunkIndex}`
         : `${chunk.document.id}#${chunk.chunkIndex}`,
+      contentLevel: chunk.document.contentLevel,
     });
   }
 

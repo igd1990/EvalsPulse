@@ -9,6 +9,7 @@ import {
   extractSectionsFromPlainText,
   validateHtmlFullText,
 } from "@/lib/kb/arxiv-extract";
+import type { PaperBlock } from "@/lib/kb/paper-blocks";
 
 export type { ArxivSection, ArxivFetchTrace };
 
@@ -24,6 +25,7 @@ export type ArxivPaperPayload = {
   htmlUrl: string;
   fullText: string | null;
   sections: ArxivSection[];
+  blocks?: PaperBlock[];
   contentLevel: "abstract_only" | "partial" | "full_text";
   extractionQuality: "high" | "medium" | "low";
   extractionNotes: string;
@@ -103,6 +105,7 @@ export async function fetchArxivPaper(
 
   let fullText: string | null = null;
   let sections: ArxivSection[] = [];
+  let blocks: PaperBlock[] = [];
   let extractionTrace: ArxivFetchTrace | undefined;
   let fetchResult: ArxivPaperPayload["fetchResult"] = abstract ? "abstract" : "unavailable";
   let contentLevel: ArxivPaperPayload["contentLevel"] = "abstract_only";
@@ -132,6 +135,7 @@ export async function fetchArxivPaper(
       } else {
         const extracted = extractScientificSectionsFromHtml(html);
         sections = extracted.scientific;
+        blocks = extracted.blocks;
         rejected = extracted.rejected;
         tableCount = extracted.tableCount;
         if (sections.length > 0) {
@@ -174,6 +178,7 @@ export async function fetchArxivPaper(
             const pdfText = await extractPdfText(buffer);
             const pdfExtracted = extractSectionsFromPlainText(pdfText);
             sections = pdfExtracted.scientific;
+            blocks = pdfExtracted.blocks;
             rejected = [...rejected, ...pdfExtracted.rejected];
             if (sections.length > 0) {
               fullText = sections.map((section) => section.text).join("\n\n").slice(0, 120_000);
@@ -251,6 +256,7 @@ export async function fetchArxivPaper(
     htmlUrl,
     fullText,
     sections,
+    blocks,
     contentLevel,
     extractionQuality,
     extractionNotes,

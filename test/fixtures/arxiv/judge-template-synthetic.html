@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<!-- Synthetic paper for scripts/paper-evidence-check.ts. Every name, sentence and number here is invented. -->
+<title>Ladle and Compass</title></head>
+<body>
+<dialog id="modal-form"><h5 class="modal-title">Report GitHub Issue</h5></dialog>
+<div class="ltx_page_main">
+<div class="ltx_page_content">
+<article class="ltx_document">
+<h1 class="ltx_title ltx_title_document">Ladle and Compass: Auditing LLM Judges on Pairwise Replies</h1>
+<div class="ltx_abstract"><h6 class="ltx_title ltx_title_abstract">Abstract</h6><p class="ltx_p">LLM judges are used to pick the better of two replies. We audit three judge models with several prompt templates on two invented reply collections and report agreement with people, position bias and length bias.</p></div>
+<h2 class="ltx_title ltx_title_section">1 Introduction</h2>
+<div class="ltx_para"><p class="ltx_p">Teams increasingly let an LLM judge choose between two replies. In this work we examine the effects of diverse prompt templates on judge reliability, and we study sampling temperature as a separate setting.</p></div>
+<div class="ltx_para"><p class="ltx_p">Our contributions are an audit procedure, a set of prompt templates with diverse formats, and a small tool for plotting judge behaviour.</p></div>
+<h2 class="ltx_title ltx_title_section">2 Related Work</h2>
+<div class="ltx_para"><p class="ltx_p">LLM judges are known to be sensitive to instructions (Harrow et al., 2023; Quill, 2024). Other groups report that people disagree with each other on close calls (Oduya et al., 2022).</p></div>
+<h2 class="ltx_title ltx_title_section">3 Reliability Measures</h2>
+<div class="ltx_para"><p class="ltx_p">We write q for the probability that a judge flips its choice when asked again.</p></div>
+<table class="ltx_equation ltx_eqn_table"><tbody><tr class="ltx_equation ltx_eqn_row"><td class="ltx_eqn_cell ltx_align_center"><math class="ltx_Math"><semantics><mrow><mi>S</mi><mo>=</mo><mn>1</mn><mo>−</mo><mi>q</mi></mrow><annotation encoding="application/x-tex">\text{leak}_{1}</annotation></semantics></math></td><td class="ltx_eqn_cell ltx_eqn_eqno">(1)</td></tr></tbody></table>
+<div class="ltx_para"><p class="ltx_p">Position bias is the gap between how often the first and the second reply are chosen when quality is held equal.</p></div>
+<table class="ltx_equation ltx_eqn_table"><tbody><tr class="ltx_equation ltx_eqn_row"><td class="ltx_eqn_cell ltx_align_center"><math class="ltx_Math"><semantics><mrow><mi>B</mi><mo>=</mo><mi>f</mi><mo>−</mo><mi>s</mi></mrow><annotation encoding="application/x-tex">\text{leak}_{2}</annotation></semantics></math></td><td class="ltx_eqn_cell ltx_eqn_eqno">(2)</td></tr></tbody></table>
+<h2 class="ltx_title ltx_title_section">4 Experiments</h2>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Data</span>
+We draw 600 reply pairs from forum posts and 600 from support chats. Every pair has a preference label from three people.</p></div>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Judges</span>
+We assess three judge models with 6 prompt templates on each collection, which gives 18 judges per collection. The templates come from published judging studies. They differ in layout and in wording, because each study wrote its own instructions.</p></div>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Temperature</span>
+We test five temperature settings and ask each judge to repeat every decision four times. Only one of the prompt templates is used here.</p></div>
+<h2 class="ltx_title ltx_title_section">5 Results</h2>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Temperature</span>
+Table 1 lists self-consistency and accuracy at each temperature. We observe that higher temperatures lower self-consistency, while accuracy is not significantly affected by temperature. At a temperature of 0.0 the judges still do not repeat themselves perfectly, so a single pass can mislead a reader who treats the verdict as fixed. The drop is steady rather than sudden: each step up in temperature costs a little more agreement between repeated passes, and the loss is similar for forum posts and for support chats.</p></div>
+<div class="ltx_para"><p class="ltx_p">The effect of temperature is the same for each of the prompt templates we tried in a pilot, so the larger runs keep one template for this part of the study. We also looked at whether a higher temperature changes which reply wins overall. It rarely does, because the flips happen mostly on pairs where people were split as well. When three people agreed on a pair, the judges repeated the same choice at nearly every temperature that we tested.</p></div>
+<div class="ltx_para"><p class="ltx_p">For the rest of the paper we fix the temperature at 0.1. That value is not a special case in any of the judge interfaces, and it keeps the cost of repeated passes low. Readers who need fully repeatable decisions should still record several passes, because setting the temperature to zero does not remove every source of variation in a hosted model. We return to this point when we describe the cost of each run, and we list the settings for every model in the appendix so that the runs can be repeated by others.</p></div>
+<figure class="ltx_table"><table class="ltx_tabular ltx_guessed_headers"><thead class="ltx_thead"><tr class="ltx_tr"><th class="ltx_td ltx_th">Temperature</th><th class="ltx_td ltx_th">Self-consistency</th><th class="ltx_td ltx_th"><math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>pair</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{pair}}</annotation></semantics></math></th></tr></thead><tbody class="ltx_tbody">
+<tr class="ltx_tr"><td class="ltx_td">0.0</td><td class="ltx_td">0.971</td><td class="ltx_td">0.612</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">0.3</td><td class="ltx_td">0.948</td><td class="ltx_td">0.611</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">0.7</td><td class="ltx_td">0.902</td><td class="ltx_td">0.608</td></tr></tbody></table>
+<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table">Table 1: </span>Self-consistency and accuracy at the tested temperatures for judge model Alder. Results use one of the prompt templates from the forum study.</figcaption></figure>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Accuracy</span>
+Figure 2(a) and Figure 2(b) show the accuracy (<math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>pair</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{pair}}</annotation></semantics></math>) of every judge, with one colour per template. Judges built on the same model land far apart, and the accuracy of a judge is highly sensitive to the prompt template.</p></div>
+<div class="ltx_para"><p class="ltx_p">Several judges fall under 0.250 and none passes 0.700, so a judge should be checked against people before it is used to rank systems.</p></div>
+<figure class="ltx_figure"><figure class="ltx_figure ltx_figure_panel"><img src="f2a.png" alt="Refer to caption"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">(a) </span>Forum posts</figcaption></figure><figure class="ltx_figure ltx_figure_panel"><img src="f2b.png" alt="Refer to caption"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">(b) </span>Support chats</figcaption></figure><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">Figure 2: </span><math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>pair</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{pair}}</annotation></semantics></math> for forum posts and support chats, by judge model and prompt template.</figcaption></figure>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Position bias</span>
+Position bias is plotted in Figure 3. We find that varying the prompt template can cause the same judge model to prefer opposite positions. Different models can also lean in opposite directions under one template.</p></div>
+<figure class="ltx_figure"><figure class="ltx_figure ltx_figure_panel"><img src="f3a.png" alt="Refer to caption"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">(a) </span>Forum posts</figcaption></figure><figure class="ltx_figure ltx_figure_panel"><img src="f3b.png" alt="Refer to caption"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">(b) </span>Support chats</figcaption></figure><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">Figure 3: </span>Position bias and length bias for forum posts and support chats.</figcaption></figure>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Length bias</span>
+Every judge has a stronger preference for longer replies than people do, and the length bias is larger on support chats than on forum posts.</p></div>
+<h2 class="ltx_title ltx_title_section">6 Limitations</h2>
+<div class="ltx_para"><p class="ltx_p">First, we only test three commercial judge models, so open models may behave differently. Second, the templates were taken from earlier studies and change several things at once, so we cannot say which part of a template is responsible.</p></div>
+<h2 class="ltx_title ltx_title_section">7 Conclusions</h2>
+<div class="ltx_para"><p class="ltx_p">We demonstrated an audit procedure by evaluating three judge models with diverse prompt templates on two collections. We hope the results help teams choose a judge and a prompt template with care.</p></div>
+<section class="ltx_bibliography"><h2 class="ltx_title ltx_title_bibliography">References</h2><ul><li>Harrow, J. Sensitivity of prompt templates in judging. 2023.</li></ul></section>
+<h2 class="ltx_title ltx_title_appendix">Appendix A Appendix</h2>
+<h3 class="ltx_title ltx_title_subsection">A.1 Prompt Templates</h3>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Template larch</span> <span class="ltx_text ltx_font_typewriter">You are a careful judge. Which of the two replies below answers the post better? Do not let the order of the replies or the length of the replies change your decision. Output format: "Winner: A" or "Winner: B".</span></p></div>
+<div class="ltx_para"><p class="ltx_p"><span class="ltx_text ltx_font_bold">Template maple</span> <span class="ltx_text ltx_font_typewriter">Please act as an impartial judge and compare the two replies. Avoid any position bias. Your response should use the format: Comparison, then Preferred.</span></p></div>
+<h3 class="ltx_title ltx_title_subsection">A.2 Additional Results</h3>
+<figure class="ltx_table"><table class="ltx_tabular ltx_guessed_headers"><thead class="ltx_thead"><tr class="ltx_tr"><th class="ltx_td ltx_th">Temperature</th><th class="ltx_td ltx_th">Self-consistency</th><th class="ltx_td ltx_th"><math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>pair</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{pair}}</annotation></semantics></math></th></tr></thead><tbody class="ltx_tbody">
+<tr class="ltx_tr"><td class="ltx_td">0.0</td><td class="ltx_td">0.958</td><td class="ltx_td">0.588</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">0.3</td><td class="ltx_td">0.921</td><td class="ltx_td">0.590</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">0.7</td><td class="ltx_td">0.866</td><td class="ltx_td">0.583</td></tr></tbody></table>
+<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table">Table 2: </span>Self-consistency and accuracy at the tested temperatures for judge model Birch with the prompt template larch.</figcaption></figure>
+<figure class="ltx_table"><table class="ltx_tabular ltx_guessed_headers"><thead class="ltx_thead"><tr class="ltx_tr"><th class="ltx_td ltx_th">Temperature</th><th class="ltx_td ltx_th">Self-consistency</th><th class="ltx_td ltx_th"><math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>pair</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{pair}}</annotation></semantics></math></th></tr></thead><tbody class="ltx_tbody">
+<tr class="ltx_tr"><td class="ltx_td">0.0</td><td class="ltx_td">0.897</td><td class="ltx_td">0.441</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">0.3</td><td class="ltx_td">0.842</td><td class="ltx_td">0.437</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">0.7</td><td class="ltx_td">0.744</td><td class="ltx_td">0.429</td></tr></tbody></table>
+<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table">Table 3: </span>Self-consistency and accuracy at the tested temperatures for judge model Cedar with the prompt template maple.</figcaption></figure>
+<div class="ltx_para"><p class="ltx_p">Tables 4 - 5 rank the prompt templates for each judge model. We show the best four templates only. The ranking uses accuracy over both reply orders, because that measure does not reward a judge for a lucky order.</p></div>
+<figure class="ltx_table"><table class="ltx_tabular ltx_guessed_headers"><thead class="ltx_thead"><tr class="ltx_tr"><th class="ltx_td ltx_th" colspan="5">Forum posts (Alder)</th></tr><tr class="ltx_tr"><th class="ltx_td ltx_th">Template</th><th class="ltx_td ltx_th"><math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>pair</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{pair}}</annotation></semantics></math></th><th class="ltx_td ltx_th"><math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>single</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{single}}</annotation></semantics></math></th><th class="ltx_td ltx_th">Position Bias</th><th class="ltx_td ltx_th">Length Bias</th></tr></thead><tbody class="ltx_tbody">
+<tr class="ltx_tr"><td class="ltx_td">larch</td><td class="ltx_td">0.641 (0.012)</td><td class="ltx_td">0.718 (0.015)</td><td class="ltx_td">0.031 (0.014)</td><td class="ltx_td">0.176 (0.027)</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">maple</td><td class="ltx_td">0.618 (0.019)</td><td class="ltx_td">0.707 (0.021)</td><td class="ltx_td">-0.092 (0.022)</td><td class="ltx_td">0.121 (0.048)</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">rowan</td><td class="ltx_td">0.574 (0.016)</td><td class="ltx_td">0.689 (0.018)</td><td class="ltx_td">-0.163 (0.031)</td><td class="ltx_td">0.093 (0.052)</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">yew</td><td class="ltx_td">0.523 (0.024)</td><td class="ltx_td">0.671 (0.020)</td><td class="ltx_td">0.119 (0.025)</td><td class="ltx_td">0.148 (0.061)</td></tr></tbody></table>
+<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table">Table 4: </span>Prompt templates ranked for judge model Alder on forum posts.</figcaption></figure>
+<figure class="ltx_table"><table class="ltx_tabular ltx_guessed_headers"><thead class="ltx_thead"><tr class="ltx_tr"><th class="ltx_td ltx_th" colspan="5">Forum posts (Birch)</th></tr><tr class="ltx_tr"><th class="ltx_td ltx_th">Template</th><th class="ltx_td ltx_th"><math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>pair</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{pair}}</annotation></semantics></math></th><th class="ltx_td ltx_th"><math class="ltx_Math" display="inline"><semantics><msub><mtext>Acc</mtext><mtext>single</mtext></msub><annotation encoding="application/x-tex">\text{Acc}_{\text{single}}</annotation></semantics></math></th><th class="ltx_td ltx_th">Position Bias</th><th class="ltx_td ltx_th">Length Bias</th></tr></thead><tbody class="ltx_tbody">
+<tr class="ltx_tr"><td class="ltx_td">maple</td><td class="ltx_td">0.602 (0.017)</td><td class="ltx_td">0.694 (0.019)</td><td class="ltx_td">-0.058 (0.020)</td><td class="ltx_td">0.155 (0.039)</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">larch</td><td class="ltx_td">0.587 (0.014)</td><td class="ltx_td">0.688 (0.016)</td><td class="ltx_td">0.074 (0.024)</td><td class="ltx_td">0.201 (0.044)</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">yew</td><td class="ltx_td">0.549 (0.022)</td><td class="ltx_td">0.666 (0.025)</td><td class="ltx_td">0.137 (0.029)</td><td class="ltx_td">0.169 (0.050)</td></tr>
+<tr class="ltx_tr"><td class="ltx_td">rowan</td><td class="ltx_td">0.511 (0.028)</td><td class="ltx_td">0.653 (0.023)</td><td class="ltx_td">-0.182 (0.033)</td><td class="ltx_td">0.088 (0.057)</td></tr></tbody></table>
+<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table">Table 5: </span>Prompt templates ranked for judge model Birch on forum posts.</figcaption></figure>
+<h3 class="ltx_title ltx_title_subsection">A.3 Derivations</h3>
+<div class="ltx_para"><p class="ltx_p">The de-noised rates follow from the flip probability.</p></div>
+<table class="ltx_equation ltx_eqn_table"><tbody><tr class="ltx_equation ltx_eqn_row"><td class="ltx_eqn_cell ltx_align_center"><math class="ltx_Math"><semantics><mrow><mi>r</mi><mo>=</mo><mi>o</mi><mo>/</mo><mi>S</mi></mrow><annotation encoding="application/x-tex">\text{leak}_{3}</annotation></semantics></math></td><td class="ltx_eqn_cell ltx_eqn_eqno">(3)</td></tr></tbody></table>
+</article>
+</div>
+<footer class="arxiv-html-footer"><h2>Instructions for reporting errors</h2>
+<p>We continue to improve these pages. Use the button to report a formatting problem in the prompt templates or tables of a paper.</p></footer>
+</div>
+</body></html>

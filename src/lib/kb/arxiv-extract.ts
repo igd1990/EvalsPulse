@@ -1,3 +1,5 @@
+import { blocksFromSections, parsePaperBlocks, type PaperBlock } from "@/lib/kb/paper-blocks";
+
 export type ArxivSection = {
   sectionPath: string;
   text: string;
@@ -26,10 +28,11 @@ export type SectionExtractionResult = {
   scientific: ArxivSection[];
   rejected: string[];
   tableCount: number;
+  blocks: PaperBlock[];
 };
 
 const CATALOGUE_HEADING =
-  /^(?:submission history|access paper|additional features|current browse context|references?\s*&\s*citations|bibtex formatted citation|bookmark|bibliographic and citation tools|code,\s*data and media|demos|recommenders and search tools|arxivlabs|download\s*pdf|view\s*pdf|other formats|full-text links|other formats?\s*$)/i;
+  /^(?:submission history|access paper|additional features|current browse context|references?\s*&\s*citations|bibtex formatted citation|bookmark|bibliographic and citation tools|code,\s*data and media|instructions for reporting errors|demos|recommenders and search tools|arxivlabs|download\s*pdf|view\s*pdf|other formats|full-text links|other formats?\s*$)/i;
 
 const CATALOGUE_HEADING_LOOSE =
   /\b(submission history|access paper|bibliographic and citation tools|additional features)\b/i;
@@ -40,6 +43,9 @@ const SCIENTIFIC_HEADING =
   /\b(introduction|background|related work|method|methods|methodology|approach|experiment|experiments|experimental|evaluation|results?|discussion|conclusion|analysis|findings|ablation|dataset|setup|protocol|framework|model)\b/i;
 
 const SKIP_TAIL_SECTION = /^(references|acknowledg|appendix|bibliography)/i;
+/** An appendix heading can hold results tables, so only its section text is skipped. */
+const SKIP_TAIL_BLOCKS = /^(references|acknowledg|bibliography)/i;
+const MAX_SECTION_CHARS = 60_000;
 
 const METHODS_SECTION = /\b(method|methods|methodology|experiment|experimental|evaluation|protocol|setup)\b/i;
 const RESULTS_SECTION = /\b(result|results|finding|findings|analysis)\b/i;
@@ -108,51 +114,36 @@ export function validateHtmlFullText(html: string, finalUrl: string): boolean {
 
 export function extractScientificSectionsFromHtml(html: string): SectionExtractionResult {
   const rejected: string[] = [];
-  let tableCount = 0;
-  const scoped =
-    html.match(/<div[^>]*class="[^"]*ltx_page_content[^"]*"[^>]*>([\s\S]*)<\/div>\s*(?:<nav|$)/i)?.[1] ??
-    html.match(/<article[\s\S]*?<\/article>/i)?.[0] ??
-    html;
+  const { sections: parsed, tableCount } = parsePaperBlocks(html);
+  const textOf = (blocks: PaperBlock[]) => blocks.map((block) => block.text).join("\n\n");
 
-  tableCount = (scoped.match(/<table\b/gi) ?? []).length;
-
-  const parts = scoped.split(/<h([23])[^>]*>/i);
-  const sections: ArxivSection[] = [];
-
-  if (parts.length <= 1) {
-    const body = stripHtmlToText(scoped);
-    if (body.length > 80 && SCIENTIFIC_HEADING.test(body.slice(0, 2000))) {
-      sections.push({ sectionPath: "full_text", text: body.slice(0, 120_000) });
-    }
-    return { scientific: gateScientificSections(sections, rejected), rejected, tableCount };
+  if (parsed.length === 1) {
+    const body = textOf(parsed[0].blocks);
+    const sections =
+      body.length > 80 && SCIENTIFIC_HEADING.test(body.slice(0, 2000))
+        ? [{ sectionPath: "full_text", text: body.slice(0, 120_000) }]
+        : [];
+    const scientific = gateScientificSections(sections, rejected);
+    const blocks = scientific.length ? parsed[0].blocks.map((block) => ({ ...block, sectionPath: "full_text" })) : [];
+    return { scientific, rejected, tableCount, blocks };
   }
 
-  for (let i = 1; i < parts.length; i += 2) {
-    const chunk = parts[i + 1] ?? "";
-    const headingHtml = chunk.split(/<\/h[23]>/i)[0] ?? "";
-    const bodyHtml = chunk.replace(/^[\s\S]*?<\/h[23]>/i, "");
-    const heading = stripHtmlToText(headingHtml).replace(/\s+/g, " ").trim();
-  if (!heading && !bodyHtml.trim()) continue;
+  const sections: ArxivSection[] = [];
+  const blocks: PaperBlock[] = [];
+  for (const { heading, blocks: found } of parsed.slice(1)) {
     if (isCatalogueHeading(heading)) {
       if (heading) rejected.push(heading);
       continue;
     }
-    if (SKIP_TAIL_SECTION.test(heading)) continue;
-    const body = stripHtmlToText(bodyHtml);
-    if (body.length < 40 && !heading) continue;
-    const sectionPath = heading || `section-${sections.length + 1}`;
-    if (!heading && sections.length === 0) continue;
-    sections.push({
-      sectionPath,
-      text: body.slice(0, 20_000),
-    });
+    const text = textOf(found);
+    if (CATALOGUE_CHUNK_MARKERS.some((marker) => text.includes(marker))) {
+      rejected.push(heading);
+      continue;
+    }
+    if (!SKIP_TAIL_BLOCKS.test(heading)) blocks.push(...found);
+    if (!SKIP_TAIL_SECTION.test(heading)) sections.push({ sectionPath: heading, text: text.slice(0, MAX_SECTION_CHARS) });
   }
-
-  return {
-    scientific: gateScientificSections(sections, rejected),
-    rejected,
-    tableCount,
-  };
+  return { scientific: sections, rejected, tableCount, blocks };
 }
 
 export function gateScientificSections(
@@ -185,7 +176,7 @@ export function extractSectionsFromPlainText(text: string): SectionExtractionRes
     const body = currentBody.join("\n").trim();
     if (currentHeading && body.length > 40 && !isCatalogueHeading(currentHeading)) {
       if (!SKIP_TAIL_SECTION.test(currentHeading)) {
-        sections.push({ sectionPath: currentHeading, text: body.slice(0, 20_000) });
+        sections.push({ sectionPath: currentHeading, text: body.slice(0, MAX_SECTION_CHARS) });
       }
     }
     currentBody = [];
@@ -211,7 +202,8 @@ export function extractSectionsFromPlainText(text: string): SectionExtractionRes
     sections.push({ sectionPath: "full_text", text: text.slice(0, 120_000) });
   }
 
-  return { scientific: gateScientificSections(sections, rejected), rejected, tableCount: 0 };
+  const scientific = gateScientificSections(sections, rejected);
+  return { scientific, rejected, tableCount: 0, blocks: blocksFromSections(scientific) };
 }
 
 export function computeExtractionStatus(

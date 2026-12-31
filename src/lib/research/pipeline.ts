@@ -22,8 +22,10 @@ import {
 import { freezeCriteria, selectApplicableRubrics } from "@/lib/research/rubric-selector";
 import { generateGapQueries, generateSearchQueries } from "@/lib/research/query-planner";
 import { generateTaskRubrics } from "@/lib/research/generated-rubrics";
-import type { SearchQuery, SelectedCriterion } from "@/lib/research/types";
+import type { EvidenceMatrix, SearchQuery, SelectedCriterion } from "@/lib/research/types";
 import { hybridSearch } from "@/lib/research/evidence-retriever";
+import { classifyPassages, passageText, selectAnswerPassages } from "@/lib/research/answer-passages";
+import { missingStudyLimit, phenomenonFocus } from "@/lib/research/phenomenon";
 import { extractEvidence, mergeAndDeduplicate } from "@/lib/research/evidence-extractor";
 import { assessEvidence, initializeMatrix } from "@/lib/research/evidence-matrix";
 import { applySufficiency } from "@/lib/research/evidence-sufficiency";
@@ -74,20 +76,32 @@ function takeBudgetedQueries(
   return [...original, ...requiredQueries, ...rest].slice(0, remaining);
 }
 
-function citationHits(hits: EvidenceHit[], fetchedIds: string[]): EvidenceHit[] {
-  const fetched = new Set(fetchedIds);
-  const preferred = hits.filter(
-    (hit) => hit.chunkId.startsWith("live:") || (hit.arxivId != null && fetched.has(hit.arxivId)),
-  );
-  const seen = new Set<string>();
-  const ordered: EvidenceHit[] = [];
-  for (const hit of [...preferred.slice(0, 6), ...hits]) {
-    if (seen.has(hit.chunkId)) continue;
-    seen.add(hit.chunkId);
-    ordered.push(hit);
-    if (ordered.length >= 12) break;
-  }
-  return ordered;
+/** Records whether the sufficiency check, the writer and the verifier read the same passages. */
+async function traceContextDiff(
+  tracer: QueryTracer,
+  sufficiency: EvidenceMatrix["context"],
+  answerHits: EvidenceHit[],
+) {
+  const answer = {
+    passageIds: answerHits.map((hit) => hit.chunkId),
+    passageChars: answerHits.map((hit) => passageText(hit).length),
+  };
+  const checked = sufficiency ?? { passageIds: [], passageChars: [] };
+  const onlySufficiency = checked.passageIds.filter((id) => !answer.passageIds.includes(id));
+  const onlyAnswer = answer.passageIds.filter((id) => !checked.passageIds.includes(id));
+  const shortened = answer.passageIds.filter((id, index) => {
+    const at = checked.passageIds.indexOf(id);
+    return at >= 0 && checked.passageChars[at] !== answer.passageChars[index];
+  });
+  const differences = onlySufficiency.length + onlyAnswer.length + shortened.length;
+  await tracer.stage({
+    stage: "evidence_context_diff",
+    moduleName: "pipeline",
+    inputSummary: "sufficiency, synthesis and verification",
+    decision: differences ? `${differences} passages differ between stages` : "every stage read the same passages",
+    output: { sufficiency: checked, synthesis: answer, verification: answer, onlySufficiency, onlyAnswer, shortened },
+    latencyMs: 0,
+  });
 }
 
 function toCitations(hits: EvidenceHit[]): ChatCitation[] {
@@ -389,6 +403,7 @@ export async function answerResearchQuery(
     latencyMs: 0,
   });
 
+  const focus = phenomenonFocus(retrievalQuery, profile);
   let matrix = initializeMatrix(frozen);
   let evidence = [] as ReturnType<typeof extractEvidence>;
   let hits: EvidenceHit[] = [];
@@ -422,7 +437,7 @@ export async function answerResearchQuery(
       const prev = byId.get(hit.chunkId);
       if (!prev || hit.score > prev.score) byId.set(hit.chunkId, hit);
     }
-    hits = [...byId.values()].sort((a, b) => b.score - a.score);
+    hits = await classifyPassages([...byId.values()].sort((a, b) => b.score - a.score), focus, tracer);
     const extracted = extractEvidence(hits, frozen, tracer);
     evidence = mergeAndDeduplicate(evidence, extracted);
     matrix = assessEvidence(frozen, evidence, tracer, profile.domain);
@@ -431,6 +446,7 @@ export async function answerResearchQuery(
       profile,
       selected: frozen,
       matrix,
+      hits,
       tracer,
       budget,
     });
@@ -443,7 +459,7 @@ export async function answerResearchQuery(
       decision: formatEvidenceGain(priorGain, nextGain),
       output: {
         ...diffEvidenceIds(beforeIds, hits.map((hit) => hit.chunkId)),
-        sufficiencyIds: matrix.rows.flatMap((row) => row.evidence.slice(0, 3).map((item) => item.chunkId)),
+        sufficiencyIds: matrix.context?.passageIds ?? [],
         contextSize: hits.length,
         previousStatus: beforeStatus,
         nextStatus: matrix.rows.map((row) => `${row.criterionId}:${row.status}`),
@@ -462,25 +478,22 @@ export async function answerResearchQuery(
 
   let adaptive: AdaptiveRetrievalStats | undefined;
   if (flags.gaps) {
-    const gaps = detectRequiredGaps(frozen, matrix);
-    if (gaps.length > 0) {
-      const expanded = await runAdaptiveRetrieval({
-        query: retrievalQuery,
-        profile,
-        selected: frozen,
-        hits,
-        evidence,
-        matrix,
-        liveArxiv: options.liveArxiv ?? liveArxivEnabled(),
-        deadlineMs: budgets.externalRetrievalBudgetMs,
-        tracer,
-        budget,
-      });
-      hits = expanded.hits;
-      evidence = expanded.evidence;
-      matrix = expanded.matrix;
-      adaptive = expanded.stats;
-    }
+    const expanded = await runAdaptiveRetrieval({
+      query: retrievalQuery,
+      profile,
+      selected: frozen,
+      hits,
+      evidence,
+      matrix,
+      liveArxiv: options.liveArxiv ?? liveArxivEnabled(),
+      deadlineMs: budgets.externalRetrievalBudgetMs,
+      tracer,
+      budget,
+    });
+    hits = expanded.hits;
+    evidence = expanded.evidence;
+    matrix = expanded.matrix;
+    if (expanded.stats.fallbackInvoked) adaptive = expanded.stats;
   }
 
   const retrieveMs = Date.now() - tRetrieve;
@@ -503,7 +516,12 @@ export async function answerResearchQuery(
     );
   }
 
-  const answerHits = citationHits(hits, adaptive?.papersFetched ?? []);
+  const hitById = new Map(hits.map((hit) => [hit.chunkId, hit]));
+  const answerHits = matrix.context
+    ? matrix.context.passageIds.flatMap((id) => hitById.get(id) ?? [])
+    : selectAnswerPassages(hits, matrix);
+  const fits = answerHits.map((hit) => hit.phenomenonFit);
+  const studyLimit = missingStudyLimit("", focus, fits);
   const citations = toCitations(answerHits);
   await tracer.stage({
     stage: "llm_context",
@@ -512,9 +530,9 @@ export async function answerResearchQuery(
     decision: `${answerHits.length} passages selected for answering`,
     output: {
       evidenceIds: answerHits.map((hit) => hit.chunkId),
-      excerptChars: answerHits.map((hit) => Math.min(hit.text.length, 1800)),
-      truncated: hits.length > answerHits.length || answerHits.some((hit) => hit.text.length > 1800),
-      sufficiencyIds: matrix.rows.flatMap((row) => row.evidence.slice(0, 3).map((item) => item.chunkId)),
+      excerptChars: answerHits.map((hit) => passageText(hit).length),
+      truncated: hits.length > answerHits.length || answerHits.some((hit) => hit.text.length > passageText(hit).length),
+      sufficiencyIds: matrix.context?.passageIds ?? [],
     },
     latencyMs: 0,
   });
@@ -526,10 +544,11 @@ export async function answerResearchQuery(
         selected: frozen,
         matrix,
         hits: answerHits,
+        studyLimit,
         tracer,
         budget,
       })
-    : { answer: retrievalOnlyAnswer(hits, matrix), model: null };
+    : { answer: retrievalOnlyAnswer(answerHits, matrix), model: null };
 
   let claims = extractClaimRecords(generated.answer, citations);
   await tracer.stage({
@@ -548,13 +567,14 @@ export async function answerResearchQuery(
     tracer,
     budget,
   });
+  await traceContextDiff(tracer, matrix.context, answerHits);
   claims = applyVerification(claims, verification);
   await tracer.stage({
     stage: "claim_verify",
     moduleName: "claimLifecycle",
     inputSummary: `${claims.length} claims`,
     decision: `${claims.filter((claim) => claim.verification.verdict === "unsupported").length} unsupported`,
-    output: claims,
+    output: { rejected: verification.unsupportedClaims, claims },
     latencyMs: 0,
   });
 
@@ -573,7 +593,11 @@ export async function answerResearchQuery(
       hits: answerHits,
       tracer,
       budget,
-      revisionNotes: verification.notes,
+      studyLimit,
+      revisionNotes: [
+        verification.notes,
+        ...verification.unsupportedClaims.map((item) => (item.claim ? `Remove "${item.claim}": ${item.reason}` : item.reason)),
+      ].join("\n"),
     });
     claims = markRevision(priorClaims, generated.answer);
     verification = await verifyResponse({
@@ -590,7 +614,7 @@ export async function answerResearchQuery(
       moduleName: "claimLifecycle",
       inputSummary: `${claims.length} claims`,
       decision: `${claims.filter((claim) => claim.verification.verdict === "unsupported").length} unsupported after revision`,
-      output: claims,
+      output: { rejected: verification.unsupportedClaims, claims },
       latencyMs: 0,
     });
   }
@@ -605,6 +629,8 @@ export async function answerResearchQuery(
     answer = stripRejectedClaims(answer, claims);
     claims = finalizeClaims(claims, answer);
   }
+  const unstatedLimit = missingStudyLimit(answer, focus, fits);
+  if (unstatedLimit) answer = `${answer}\n\n${unstatedLimit}`;
   await tracer.stage({
     stage: "claim_lifecycle",
     moduleName: "claimLifecycle",
