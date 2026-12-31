@@ -1,0 +1,126 @@
+{
+  "name": "paper-evidence",
+  "note": "One paper is a regression case, not a benchmark. The synthetic page is invented; the live paper is fetched and never committed because its license is CC BY-NC-ND.",
+  "papers": {
+    "synthetic": {
+      "arxivId": "2699.00001",
+      "title": "Ladle and Compass: Auditing LLM Judges on Pairwise Replies",
+      "fixture": "test/fixtures/arxiv/judge-template-synthetic.html",
+      "expectTableCount": 5
+    },
+    "live": {
+      "arxivId": "2408.13006",
+      "url": "https://arxiv.org/html/2408.13006v2",
+      "expectTableCount": 16
+    }
+  },
+  "cases": [
+    {
+      "id": "judge-prompt-template-evidence",
+      "question": "What evidence demonstrates that LLM judges are sensitive to prompt formatting?",
+      "sourcePaper": "2408.13006",
+      "expectRelevantEvidence": ["accuracy across prompt templates", "position bias across prompt templates"],
+      "expectSourceLocations": ["Section 7", "Figure 2", "Figure 3", "Table 8"],
+      "expectQuantitativeEvidence": true,
+      "expectEvidenceInSufficiencyContext": true,
+      "expectStudyLimitations": true,
+      "forbidClaims": ["Formatting alone was proven to cause the differences"],
+      "expectPhenomenonFit": "broader",
+      "expectRubric": "EQ06",
+      "pipeline": true,
+      "papers": {
+        "synthetic": {
+          "evidencePatterns": {
+            "accuracy across prompt templates": "accuracy of a judge is highly sensitive to the prompt template",
+            "position bias across prompt templates": "varying the prompt template can cause the same judge model to prefer opposite positions"
+          },
+          "sourceLocationPatterns": ["5 Results", "Figure 2", "Figure 3", "Table 4"],
+          "limitationPattern": "change several things at once",
+          "setupPattern": "They differ in layout and in wording",
+          "table": {
+            "label": "Table 4",
+            "rows": {
+              "larch": ["0.641", "0.718", "0.031", "0.176"],
+              "maple": ["0.618", "0.707", "-0.092", "0.121"],
+              "rowan": ["0.574", "0.689", "-0.163", "0.093"],
+              "yew": ["0.523", "0.671", "0.119", "0.148"]
+            }
+          },
+          "forbidTables": ["Table 1", "Table 2", "Table 3"]
+        },
+        "live": {
+          "evidencePatterns": {
+            "accuracy across prompt templates": "highly sensitive to prompt templates",
+            "position bias across prompt templates": "varying prompt templates can cause"
+          },
+          "sourceLocationPatterns": ["7 Results", "Figure 2", "Figure 3", "Table 8"],
+          "limitationPattern": "focus on commercial LLMs",
+          "setupPattern": "with 8 templates",
+          "table": {
+            "label": "Table 8",
+            "rows": {
+              "rafailov": ["0.667", "0.737", "0.022", "0.197"],
+              "chen": ["0.658", "0.734", "-0.081", "0.117"],
+              "guo": ["0.655", "0.733", "-0.140", "0.193"],
+              "liusie": ["0.632", "0.724", "-0.154", "0.084"],
+              "wang": ["0.601", "0.695", "0.108", "0.137"]
+            }
+          },
+          "forbidTables": ["Table 1", "Table 4", "Table 5", "Table 6"]
+        }
+      }
+    },
+    {
+      "id": "judge-answer-order-evidence",
+      "question": "Does swapping the order of two answers change an LLM judge verdict?",
+      "expectPhenomenonFit": "direct",
+      "expectRubric": "EQ05",
+      "papers": {
+        "synthetic": {
+          "evidencePatterns": { "position bias": "prefer opposite positions" },
+          "forbidTables": ["Table 1", "Table 2", "Table 3"]
+        },
+        "live": {
+          "evidencePatterns": { "position bias": "preferential biases towards different positions" },
+          "forbidTables": ["Table 1", "Table 4", "Table 5", "Table 6"]
+        }
+      }
+    },
+    {
+      "id": "judge-length-evidence",
+      "question": "Do LLM judges prefer longer responses regardless of quality?",
+      "expectPhenomenonFit": "direct",
+      "expectRubric": "EQ06",
+      "papers": {
+        "synthetic": {
+          "evidencePatterns": { "length bias": "stronger preference for longer replies" },
+          "forbidTables": ["Table 1", "Table 2", "Table 3"]
+        },
+        "live": {
+          "evidencePatterns": { "length bias": "stronger preferences for longer responses" },
+          "forbidTables": ["Table 1", "Table 4", "Table 5", "Table 6"]
+        }
+      }
+    },
+    {
+      "id": "judge-temperature-evidence",
+      "question": "How does sampling temperature affect the consistency of LLM judges?",
+      "expectPhenomenonFit": "direct",
+      "expectRubric": "EQ08",
+      "papers": {
+        "synthetic": {
+          "evidencePatterns": { "temperature": "higher temperatures lower self-consistency" },
+          "table": {
+            "label": "Table 1",
+            "rows": { "0.0": ["0.971", "0.612"], "0.3": ["0.948", "0.611"], "0.7": ["0.902", "0.608"] }
+          },
+          "forbidTables": ["Table 4", "Table 5"]
+        },
+        "live": {
+          "evidencePatterns": { "temperature": "higher temperatures result in lower self-consistency" },
+          "forbidTables": ["Table 8", "Table 9", "Table 11"]
+        }
+      }
+    }
+  ]
+}
