@@ -13,6 +13,21 @@ The pipeline stages are:
 
 Configuration B, conventional RAG, remains available with `pipeline: "B"` for ablations.
 
+## Paper evidence
+
+A fetched arXiv paper is split into paragraphs, tables and figure captions. Each block is scored on what was varied, what was measured and whether it reports a result, and up to 8 passages are kept: findings, tables, the setup, the limitations and the abstract. PDFs give paragraphs only.
+
+Each passage gets a `phenomenonFit`:
+
+- `direct`: it tests what the question asks about
+- `broader`: it tests something wider, such as templates that differ in wording as well as formatting
+- `adjacent`: it mentions the subject without testing it
+- `unrelated`
+
+Direct and broader passages are linked to the rubric question that covers the phenomenon. The sufficiency check, the answer and the verifier all read the same passages, up to 12. An answer that relies on broader evidence states what that evidence cannot show.
+
+Full text without a known open license is used for the answer and not saved. The paper is fetched again when a later question needs it.
+
 ## Registry
 
 - `registry/EQ01.json` … `registry/EQ20.json`
@@ -23,7 +38,7 @@ Paper-to-criterion maps start as `unreviewed`.
 
 ## Tracing
 
-Every chat turn writes a `ChatTrace` plus ordered `ChatTraceStage` and `ChatTraceCall` rows. The chat page does not show the trace. Each finished turn is also appended to `logs/chat-traces.log` as a readable step-by-step record. Rubric and evidence steps include the criterion question and the reason for required, supported, partial, missing, conflicting, or not applicable.
+Every chat turn writes a `ChatTrace` plus ordered `ChatTraceStage` and `ChatTraceCall` rows. The chat page does not show the trace. Each finished turn is also appended to `logs/chat-traces.log` as a readable step-by-step record. Rubric and evidence steps include the criterion question and the reason for required, supported, partial, missing, conflicting, or not applicable. For each fetched paper the log lists its blocks and tables, the passage ranking with reasons, and the findings that were kept or left out. It also shows the `phenomenonFit` of the passages, whether the sufficiency check, the answer and the verifier read the same ones, and each rejected claim with its reason. Set `EVALSPULSE_TRACE_DIR` to write the log somewhere else.
 
 `GET /api/chat/traces?sessionId=…` lists traces. `GET /api/chat/traces?traceId=…` returns one full trace.
 
@@ -41,6 +56,8 @@ npm run bench:experiments -- --limit 5
 npm run bench:failures
 npm run feedback:export
 ```
+
+`npm run check:paper-evidence` follows one paper from its HTML to the prompts, with arXiv and OpenAI stubbed. It needs no key. It shows that the right passages reach each step, not that a real model writes a good answer. Add `-- --offline` to skip the live paper.
 
 The 50-query research benchmark lives in `datasets/`. The older paper-recall cases remain in `evals/golden.json` as a retrieval regression check.
 

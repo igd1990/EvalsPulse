@@ -135,18 +135,10 @@ async function checkExtraction(paper: Loaded, table: TableExpectation) {
   return extracted;
 }
 
-async function selectPassages(
-  paper: Loaded,
-  question: string,
-): Promise<{ hits: EvidenceHit[]; linked: Array<{ criterionId: string; chunkId: string }> }> {
+async function payloadOf(paper: Loaded): Promise<ArxivPaperPayload> {
   const { extractScientificSectionsFromHtml } = await import("../src/lib/kb/arxiv-extract");
-  const { selectCandidatePassages } = await import("../src/lib/kb/paper-passages");
-  const { analyzeQuery } = await import("../src/lib/research/query-analyzer");
-  const { selectRubricsByRule } = await import("../src/lib/research/rubric-selector");
-  const { extractEvidence } = await import("../src/lib/research/evidence-extractor");
   const extracted = extractScientificSectionsFromHtml(paper.html);
-  const profile = await analyzeQuery(question);
-  const payload = {
+  return {
     ...paper.candidate,
     pdfUrl: "",
     htmlUrl: "",
@@ -158,6 +150,18 @@ async function selectPassages(
     extractionNotes: "",
     fetchResult: "html",
   } as ArxivPaperPayload;
+}
+
+async function selectPassages(
+  paper: Loaded,
+  question: string,
+): Promise<{ hits: EvidenceHit[]; linked: Array<{ criterionId: string; chunkId: string }> }> {
+  const { selectCandidatePassages } = await import("../src/lib/kb/paper-passages");
+  const { analyzeQuery } = await import("../src/lib/research/query-analyzer");
+  const { selectRubricsByRule } = await import("../src/lib/research/rubric-selector");
+  const { extractEvidence } = await import("../src/lib/research/evidence-extractor");
+  const profile = await analyzeQuery(question);
+  const payload = await payloadOf(paper);
   const selection = selectCandidatePassages(paper.candidate, payload, { query: question, profile });
   const linked = extractEvidence(selection.hits, selectRubricsByRule(profile, question));
   return { hits: selection.hits, linked };
@@ -328,6 +332,28 @@ async function seedDistractors() {
   }
 }
 
+/** A paper with an open license is stored whole, and a later question can reach any part of it. */
+async function checkCache(paper: Loaded, testCase: Case) {
+  const { prisma } = await import("../src/lib/db/prisma");
+  const { flushPaperCache, searchPaperCache } = await import("../src/lib/kb/paper-cache");
+  const { analyzeQuery } = await import("../src/lib/research/query-analyzer");
+  const { phenomenonFocus } = await import("../src/lib/research/phenomenon");
+  await prisma.documentChunk.deleteMany();
+  await prisma.researchDocument.deleteMany();
+  const candidate: ArxivCandidate = { ...paper.candidate, sourcePermission: "open" };
+  await flushPaperCache([{ candidate, payload: await payloadOf(paper) }]);
+  const focus = phenomenonFocus(testCase.question, await analyzeQuery(testCase.question));
+  const hits = await searchPaperCache(testCase.question, 8, focus);
+  const expected = testCase.papers[paper.name];
+  for (const [name, pattern] of Object.entries(expected.evidencePatterns)) {
+    check(
+      `${paper.name}: the cache finds ${name} beyond a paper's first four chunks`,
+      hits.some((hit) => hit.chunkIndex > 3 && hasPattern(hit.text, pattern)),
+      hits.map((hit) => `${hit.sectionPath} ${hit.chunkIndex}`).join(", "),
+    );
+  }
+}
+
 async function checkPipeline(paper: Loaded, testCase: Case) {
   const { prisma } = await import("../src/lib/db/prisma");
   const { answerResearchQuery } = await import("../src/lib/research/pipeline");
@@ -409,9 +435,10 @@ async function main() {
   };
   const names: PaperName[] = process.argv.includes("--offline") ? ["synthetic"] : ["synthetic", "live"];
 
-  // A throwaway database keeps the stubbed paper out of the user's knowledge base.
+  // A throwaway database and trace log keep the stubbed runs out of the user's own.
   const dir = mkdtempSync(join(tmpdir(), "evalspulse-paper-evidence-"));
   process.env.DATABASE_URL = `file:${join(dir, "check.db")}`;
+  process.env.EVALSPULSE_TRACE_DIR = dir;
   process.env.OPENAI_API_KEY = "stub-key-for-paper-evidence-check";
   delete process.env.OPENAI_BASE_URL;
   execFileSync("npx", ["prisma", "migrate", "deploy"], { stdio: "pipe", shell: process.platform === "win32" });
@@ -428,6 +455,14 @@ async function main() {
         network.restore();
       }
       for (const testCase of dataset.cases.filter((row) => row.pipeline)) await checkPipeline(paper, testCase);
+      if (name === "synthetic") {
+        const cacheNetwork = stubNetwork(paper, dataset.cases[0].papers[name]);
+        try {
+          await checkCache(paper, dataset.cases[0]);
+        } finally {
+          cacheNetwork.restore();
+        }
+      }
     }
   } finally {
     const { prisma } = await import("../src/lib/db/prisma");

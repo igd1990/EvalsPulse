@@ -9,7 +9,9 @@ import {
   rationaleContradictsStatus,
   selectRubricsByRule,
 } from "../src/lib/research/rubric-selector";
-import { qualifyAnswer } from "../src/lib/research/response-verifier";
+import type { EvidenceHit } from "../src/lib/kb/retrieve";
+import { claimOverlaps } from "../src/lib/research/claim-lifecycle";
+import { normalizeRejectedClaims, qualifyAnswer } from "../src/lib/research/response-verifier";
 import type { EvidenceMatrix } from "../src/lib/research/types";
 
 type Case = {
@@ -229,6 +231,24 @@ async function main() {
   assert(!qualified.includes("Unsupported claim about judge bias."), "qualified answer kept an uncited claim");
   assert(qualified.includes("G-Eval uses a rubric prompt [1]."), "qualified answer dropped a cited claim");
   assert(qualified.includes("EQ08"), "qualified answer omitted the unresolved gap");
+
+  const [asText, asObject, ...empty] = normalizeRejectedClaims(
+    ["A plain claim.", { sentence: "Another claim.", explanation: "Not in the passage.", passages: ["[1]", 9] }, {}, null],
+    [{ chunkId: "c1", citationKey: "geval" } as EvidenceHit],
+  );
+  assert(asText.claim === "A plain claim." && asText.reason.length > 0, "a rejected claim given as text was lost");
+  assert(
+    asObject.claim === "Another claim." && asObject.reason === "Not in the passage." && asObject.passageIds.join() === "c1",
+    "a rejected claim given as an object was not read",
+  );
+  assert(empty.length === 0, "an empty rejected claim was kept");
+  const rejected = "Formatting alone caused the differences.";
+  assert(!claimOverlaps("The metric fits the objective of the study [1].", "[object Object]"), "a word matched part of another");
+  assert(claimOverlaps("Formatting alone caused the differences [2].", rejected), "a rejected sentence was not matched");
+  assert(
+    !claimOverlaps("The study does not show that formatting alone caused the differences.", rejected),
+    "a sentence that denies the rejected claim was matched",
+  );
 
   console.log(JSON.stringify({ ok: true, cases: dataset.cases.length }, null, 2));
 }

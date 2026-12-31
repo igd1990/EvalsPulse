@@ -587,7 +587,7 @@ export function formatReadableTrace(input: {
 }
 
 export async function appendReadableTrace(text: string): Promise<void> {
-  const dir = path.join(process.cwd(), "logs");
+  const dir = process.env.EVALSPULSE_TRACE_DIR?.trim() || path.join(process.cwd(), "logs");
   await mkdir(dir, { recursive: true });
   await appendFile(path.join(dir, "chat-traces.log"), text, "utf8");
 }

@@ -147,7 +147,7 @@ const FACTORS: Factor[] = [
     id: "repeat_runs",
     label: "repeated judgments",
     asks: re(String.raw`repeat(?:ed|ability)|(?:self[- ])?consisten(?:t|cy)|self-agreement|test-retest`),
-    exact: re(String.raw`repeat(?:ed|ability|ing)|(?:in|self[- ])?consisten(?:t|cy|cies)|self-agreement|flip(?:ped|ping|s)|test-retest`),
+    exact: re(String.raw`repeat(?:ed|ability|ing)|consistency|(?:in|self[- ])consisten(?:t|cy|cies)|self-agreement|flip(?:ped|ping|s)|test-retest`),
     broader: null,
     measured: true,
     criterionIds: ["EQ08"],
