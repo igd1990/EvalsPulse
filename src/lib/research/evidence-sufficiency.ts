@@ -6,6 +6,8 @@ import type {
   QueryProfile,
   SelectedCriterion,
 } from "@/lib/research/types";
+import type { EvidenceHit } from "@/lib/kb/retrieve";
+import { passageNumbers, passageText, selectAnswerPassages } from "@/lib/research/answer-passages";
 import { completeJson } from "@/lib/research/llm";
 import type { QueryTracer } from "@/lib/research/tracer";
 import type { BudgetState } from "@/lib/research/budgets";
@@ -130,6 +132,7 @@ export async function applySufficiency(input: {
   profile: QueryProfile;
   selected: SelectedCriterion[];
   matrix: EvidenceMatrix;
+  hits: EvidenceHit[];
   tracer?: QueryTracer;
   budget?: BudgetState;
 }): Promise<EvidenceMatrix> {
@@ -139,37 +142,48 @@ export async function applySufficiency(input: {
   let rows = input.matrix.rows.map((row) => capDomainMismatch(row, domain, domains));
 
   const required = rows.filter((row) => row.applicability === "required");
+  const passages = selectAnswerPassages(input.hits, { rows });
+  const context = {
+    passageIds: passages.map((hit) => hit.chunkId),
+    passageChars: passages.map((hit) => passageText(hit).length),
+  };
   const llm = await completeJson<LlmSufficiency>({
     stage: "evidence_sufficiency",
     tracer: input.tracer,
     budget: input.budget,
     system: [
-      "Judge whether retrieved excerpts answer each rubric criterion for this query.",
-      "supported means the excerpts answer the criterion in the query's domain and task.",
-      "partial means the excerpts are relevant but do not establish the criterion for this query.",
-      "missing means the excerpts do not address the criterion.",
+      "Judge whether the retrieved passages answer each rubric criterion for this query.",
+      "Each criterion lists the numbers of the passages linked to it; the other passages may help too.",
+      "supported means the passages answer the criterion in the query's domain and task.",
+      "partial means the passages are relevant but do not establish the criterion for this query.",
+      "missing means the passages do not address the criterion.",
+      "fit=broader means the study changed more than the query asks about. Its result can still support the criterion if the reason says what it cannot show.",
       "A general evaluation paper does not establish a domain-specific protocol.",
       "Return JSON {criteria:[{id, status, contextFit, evidenceScope, missingEvidence, reason}]}.",
-      "reason is one sentence saying why the excerpts do or do not establish the criterion for this query.",
+      "reason is one sentence saying why the passages do or do not establish the criterion for this query.",
     ].join(" "),
     user: JSON.stringify({
       query: input.query,
       domain,
       domains,
+      passages: passages.map((hit, index) => ({
+        n: index + 1,
+        title: hit.title,
+        section: hit.sectionPath,
+        ...(hit.phenomenonFit ? { fit: hit.phenomenonFit } : {}),
+        text: passageText(hit),
+      })),
       criteria: required.map((row) => ({
         id: row.criterionId,
         question: row.question,
         relevanceStatus: row.status,
-        excerpts: row.evidence.slice(0, 3).map((item) => ({
-          title: item.title,
-          excerpt: item.excerpt.slice(0, 400),
-        })),
+        passages: passageNumbers(row, passages),
       })),
     }),
     context: {
-      evidenceIds: required.flatMap((row) => row.evidence.slice(0, 3).map((item) => item.chunkId)),
-      excerptChars: required.flatMap((row) => row.evidence.slice(0, 3).map((item) => Math.min(item.excerpt.length, 400))),
-      truncated: required.some((row) => row.evidence.length > 3 || row.evidence.some((item) => item.excerpt.length > 400)),
+      evidenceIds: context.passageIds,
+      excerptChars: context.passageChars,
+      truncated: input.hits.length > passages.length || passages.some((hit) => hit.text.length > passageText(hit).length),
     },
   });
 
@@ -191,7 +205,7 @@ export async function applySufficiency(input: {
   }
 
   rows = rows.map((row) => capDomainMismatch(row, domain, domains));
-  const matrix = { rows };
+  const matrix = { rows, context };
   await input.tracer?.stage({
     stage: "evidence_sufficiency",
     moduleName: "evidenceSufficiency",

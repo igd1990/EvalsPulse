@@ -31,7 +31,10 @@ export function chunkText(
 
   const paragraphs = cleaned
     .split(/\n{2,}/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
+    .map((p) =>
+      // Table rows are only readable one per line.
+      / \| /.test(p) ? p.replace(/[^\S\n]+/g, " ").trim() : p.replace(/\s+/g, " ").trim(),
+    )
     .filter(Boolean);
 
   const units: string[] =
@@ -60,7 +63,7 @@ export function chunkText(
   };
 
   for (const unit of units) {
-    const next = buffer ? `${buffer} ${unit}` : unit;
+    const next = buffer ? `${buffer}${/\n/.test(buffer) || /\n/.test(unit) ? "\n\n" : " "}${unit}` : unit;
     if (next.split(/\s+/).length > maxWords && buffer) {
       flush();
       buffer = unit;

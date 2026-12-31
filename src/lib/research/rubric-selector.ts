@@ -23,7 +23,7 @@ function heuristicApplicability(
     EQ03: /\b(hallucinations?|failure detection|false positives?|false negatives?|precision|recall)\b/,
     EQ04: /\b(human (labels?|judgments?|agreement)|agree with human)\b/,
     EQ05: /\b(pairwise|swap(?:ping)?|position bias|answer order|response order|order of (?:the |two )?answers)\b/,
-    EQ06: /\b(superficial|tone|length|verbosity|engaging|formatting|wording|phrasing|prompt templates?)\b/,
+    EQ06: /\b(superficial|tone|length|longer|verbosity|engaging|formatting|wording|phrasing|prompt templates?)\b/,
     EQ07: /\b(fail|failures?|blind spots?|reliable|reliability|bias)\b/,
     EQ09: /\b(ground truth|labels?|annotat|hallucinations?)\b/,
     EQ11: /\b(adversarial|attack|robust)\b/,

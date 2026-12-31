@@ -1,4 +1,5 @@
 import "dotenv/config";
+import type { EvidenceHit } from "../src/lib/kb/retrieve";
 import { assessEvidence } from "../src/lib/research/evidence-matrix";
 import { applySufficiency, queryDomain } from "../src/lib/research/evidence-sufficiency";
 import { identifyRequiredEvidenceGaps } from "../src/lib/research/evidence-matrix";
@@ -41,6 +42,25 @@ const profile = (domain: string): QueryProfile => ({
   requires_empirical_evidence: true,
 });
 
+function hitsFor(records: EvidenceRecord[]): EvidenceHit[] {
+  return records.map((row) => ({
+    chunkId: row.chunkId,
+    documentId: row.chunkId,
+    chunkIndex: 0,
+    sectionPath: null,
+    text: row.excerpt,
+    score: row.score,
+    lexicalScore: row.score,
+    vectorScore: 0,
+    title: row.title,
+    arxivId: null,
+    primaryUrl: "",
+    year: null,
+    paperVersion: null,
+    citationKey: row.citationKey,
+  }));
+}
+
 async function main() {
   const selected = [
     criterion("EQ09", "Does the response discuss how ground truth is defined and how labels were obtained?"),
@@ -60,6 +80,7 @@ async function main() {
     profile: profile(queryDomain(healthcareQuery, profile("general"))),
     selected,
     matrix: assessEvidence(selected, generalEvidence),
+    hits: hitsFor(generalEvidence),
   });
   const healthcareGaps = identifyRequiredEvidenceGaps(selected, healthcareMatrix);
   const healthcareSupported = healthcareMatrix.rows.every((row) => row.status === "supported");
@@ -86,6 +107,7 @@ async function main() {
     profile: profile("general"),
     selected: geSelected,
     matrix: assessEvidence(geSelected, geEvidence.filter((row) => row.criterionId === "EQ09")),
+    hits: hitsFor(geEvidence),
   });
   if (geMatrix.rows[0]?.status !== "supported") {
     throw new Error(`G-Eval control was not supported: ${geMatrix.rows[0]?.status}`);

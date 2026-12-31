@@ -1,3 +1,5 @@
+import type { PhenomenonFit } from "@/lib/research/phenomenon";
+
 export type RubricCategory =
   | "evaluation_design"
   | "evaluator_effectiveness"
@@ -76,6 +78,7 @@ export type EvidenceRecord = {
   excerpt: string;
   score: number;
   matchedRequirements: string[];
+  phenomenonFit?: PhenomenonFit;
 };
 
 export type MatrixStatus =
@@ -103,13 +106,22 @@ export type MatrixRow = {
 
 export type EvidenceMatrix = {
   rows: MatrixRow[];
+  /** The passages the sufficiency check read, in the order it numbered them. */
+  context?: { passageIds: string[]; passageChars: number[] };
+};
+
+export type RejectedClaim = {
+  /** The rejected sentence as written, or empty when the problem is not one sentence. */
+  claim: string;
+  reason: string;
+  passageIds: string[];
 };
 
 export type VerificationResult = {
   evidenceSufficient: boolean;
   contradictionsRepresented: boolean;
   limitationsCommunicated: boolean;
-  unsupportedClaims: string[];
+  unsupportedClaims: RejectedClaim[];
   rubricCoverage: string[];
   requiresRevision: boolean;
   notes: string;

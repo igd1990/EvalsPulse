@@ -6,10 +6,14 @@ import {
   type ArxivCandidate,
 } from "@/lib/kb/arxiv-search";
 import {
+  loadCachedCandidate,
   queuePaperCache,
   searchPaperCache,
   selectCandidatePassages,
 } from "@/lib/kb/paper-cache";
+import { classifyPassages } from "@/lib/research/answer-passages";
+import { tracePaperSelection } from "@/lib/research/paper-trace";
+import { isFinding, phenomenonFocus, type PhenomenonFocus } from "@/lib/research/phenomenon";
 import { extractEvidence, mergeAndDeduplicate } from "@/lib/research/evidence-extractor";
 import { applySufficiency } from "@/lib/research/evidence-sufficiency";
 import { detectRequiredGaps } from "@/lib/research/gap-detector";
@@ -41,6 +45,29 @@ function mergeHits(existing: EvidenceHit[], incoming: EvidenceHit[]): EvidenceHi
   return [...byId.values()].sort((a, b) => b.score - a.score);
 }
 
+const MAX_FULL_TEXT_REFETCHES = 2;
+const FULL_TEXT_MIN_MS = 8000;
+
+function hasFullText(hit: EvidenceHit): boolean {
+  return hit.contentLevel !== undefined && hit.contentLevel !== "abstract_only";
+}
+
+/** Papers known only by an abstract that bears on the question, best match first. */
+export function papersNeedingFullText(hits: EvidenceHit[], focus: PhenomenonFocus | null): string[] {
+  if (!focus) return [];
+  const complete = new Set(hits.filter(hasFullText).map((hit) => hit.arxivId));
+  const findingInHand = hits.some((hit) => hasFullText(hit) && isFinding(hit.phenomenonFit));
+  const wanted = hits.filter(
+    (hit) =>
+      hit.arxivId &&
+      hit.contentLevel === "abstract_only" &&
+      !complete.has(hit.arxivId) &&
+      (isFinding(hit.phenomenonFit) || (hit.phenomenonFit === "adjacent" && !findingInHand)),
+  );
+  wanted.sort((a, b) => Number(isFinding(b.phenomenonFit)) - Number(isFinding(a.phenomenonFit)) || b.score - a.score);
+  return [...new Set(wanted.map((hit) => hit.arxivId!))].slice(0, MAX_FULL_TEXT_REFETCHES);
+}
+
 async function reassess(input: {
   query: string;
   profile: QueryProfile;
@@ -59,6 +86,7 @@ async function reassess(input: {
     profile: input.profile,
     selected: input.selected,
     matrix: relevance,
+    hits: input.hits,
     tracer: input.tracer,
     budget: input.budget,
   });
@@ -85,13 +113,14 @@ export async function runAdaptiveRetrieval(input: {
 }> {
   const t0 = Date.now();
   const deadlineAt = t0 + input.deadlineMs;
+  const focus = phenomenonFocus(input.query, input.profile);
   let hits = input.hits;
   let evidence = input.evidence;
   let matrix = input.matrix;
   let gaps = detectRequiredGaps(input.selected, matrix);
   const gapsBeforeExternal = gaps.map((gap) => gap.id);
   const stats: AdaptiveRetrievalStats = {
-    fallbackInvoked: gaps.length > 0,
+    fallbackInvoked: gaps.length > 0 || (input.liveArxiv && papersNeedingFullText(hits, focus).length > 0),
     cacheSearched: false,
     cacheHit: false,
     liveSearch: false,
@@ -101,28 +130,109 @@ export async function runAdaptiveRetrieval(input: {
     externalMs: 0,
   };
 
-  if (gaps.length === 0) {
+  if (!stats.fallbackInvoked) {
     stats.externalMs = Date.now() - t0;
     return { hits, evidence, matrix, stats };
   }
 
   const domain = queryDomain(input.query, input.profile);
-  const cacheQuery = [input.query, domain, ...gaps.map((gap) => gap.question)].join(" ");
-  const cacheStarted = Date.now();
-  const cached = await searchPaperCache(cacheQuery, 8);
-  stats.cacheSearched = true;
-  stats.cacheHit = cached.length > 0;
-  await input.tracer?.stage({
-    stage: "cache_lookup",
-    moduleName: "paperCache",
-    inputSummary: cacheQuery,
-    decision: cached.length ? `${cached.length} cached passages` : "cache miss",
-    output: cached.map((hit) => hit.citationKey),
-    latencyMs: Date.now() - cacheStarted,
-  });
   let priorGain = measureEvidence(matrix, hits, input.query);
-  if (cached.length > 0) {
-    hits = mergeHits(hits, cached);
+  if (gaps.length > 0) {
+    const cacheQuery = [input.query, domain, ...gaps.map((gap) => gap.question)].join(" ");
+    const cacheStarted = Date.now();
+    const cached = await searchPaperCache(cacheQuery, 8, focus);
+    stats.cacheSearched = true;
+    stats.cacheHit = cached.length > 0;
+    await input.tracer?.stage({
+      stage: "cache_lookup",
+      moduleName: "paperCache",
+      inputSummary: cacheQuery,
+      decision: cached.length ? `${cached.length} cached passages` : "cache miss",
+      output: cached.map((hit) => hit.citationKey),
+      latencyMs: Date.now() - cacheStarted,
+    });
+    const held = new Set(hits.map((hit) => hit.chunkId));
+    if (cached.some((hit) => !held.has(hit.chunkId))) {
+      hits = await classifyPassages(mergeHits(hits, cached), focus, input.tracer);
+      const next = await reassess({
+        query: input.query,
+        profile: input.profile,
+        selected: input.selected,
+        hits,
+        evidence,
+        tracer: input.tracer,
+        budget: input.budget,
+      });
+      evidence = next.evidence;
+      matrix = next.matrix;
+      gaps = next.gaps;
+      const cacheGain = measureEvidence(matrix, hits, input.query);
+      await input.tracer?.stage({
+        stage: "evidence_gain",
+        moduleName: "evidenceGain",
+        inputSummary: "paper cache",
+        decision: formatEvidenceGain(priorGain, cacheGain),
+        output: { before: priorGain, after: cacheGain, improved: evidenceImproved(priorGain, cacheGain) },
+        latencyMs: 0,
+      });
+      priorGain = cacheGain;
+    }
+  }
+
+  const readPaper = async (candidate: ArxivCandidate, stored: boolean): Promise<boolean> => {
+    const fetchStarted = Date.now();
+    const beforeIds = hits.map((hit) => hit.chunkId);
+    const beforeStatus = matrix.rows.map((row) => `${row.criterionId}:${row.status}`);
+    let payload;
+    try {
+      payload = await fetchArxivPaper(candidate.arxivId, {
+        preferFullText: deadlineAt - Date.now() > FULL_TEXT_MIN_MS,
+      });
+    } catch (err) {
+      await input.tracer?.stage({
+        stage: "selective_fetch",
+        moduleName: "arxivFetch",
+        inputSummary: candidate.arxivId,
+        decision: err instanceof Error ? err.message : String(err),
+        output: { arxivId: candidate.arxivId, fetchResult: "unavailable", stopReason: "fetch failure" },
+        latencyMs: Date.now() - fetchStarted,
+        status: "error",
+      });
+      payload = undefined;
+    }
+    const selection = selectCandidatePassages(candidate, payload, { query: input.query, profile: input.profile });
+    const passages = selection.hits;
+    if (passages.some(hasFullText)) {
+      const replaced = new Set(
+        hits.filter((hit) => hit.arxivId === candidate.arxivId && !hasFullText(hit)).map((hit) => hit.chunkId),
+      );
+      hits = hits.filter((hit) => !replaced.has(hit.chunkId));
+      evidence = evidence.filter((row) => !replaced.has(row.chunkId));
+    }
+    if (!stored || passages.some(hasFullText)) hits = mergeHits(hits, passages);
+    stats.papersFetched.push(candidate.arxivId);
+    if (!stored || candidate.sourcePermission === "open") queuePaperCache({ candidate, payload });
+    await input.tracer?.stage({
+      stage: "selective_fetch",
+      moduleName: "arxivFetch",
+      inputSummary: candidate.arxivId,
+      decision: `${passages.length} passages; permission=${candidate.sourcePermission}`,
+      output: {
+        arxivId: candidate.arxivId,
+        version: candidate.version,
+        fetchResult: selection.fetchResult,
+        availableSections: selection.availableSections,
+        extractedSections: selection.extractedSections,
+        selectedSections: selection.selectedSections,
+        truncated: selection.truncated,
+        passages: passages.map((hit) => hit.chunkId),
+        ...(payload?.extractionTrace ? { extraction: payload.extractionTrace } : {}),
+      },
+      latencyMs: Date.now() - fetchStarted,
+    });
+    await tracePaperSelection(input.tracer, candidate.arxivId, selection);
+    if (stored && !passages.some(hasFullText)) return false;
+    hits = await classifyPassages(hits, focus, input.tracer);
     const next = await reassess({
       query: input.query,
       profile: input.profile,
@@ -135,16 +245,33 @@ export async function runAdaptiveRetrieval(input: {
     evidence = next.evidence;
     matrix = next.matrix;
     gaps = next.gaps;
-    const cacheGain = measureEvidence(matrix, hits, input.query);
+    const fetchGain = measureEvidence(matrix, hits, input.query);
+    const improved = evidenceImproved(priorGain, fetchGain);
     await input.tracer?.stage({
-      stage: "evidence_gain",
+      stage: "evidence_diff",
       moduleName: "evidenceGain",
-      inputSummary: "paper cache",
-      decision: formatEvidenceGain(priorGain, cacheGain),
-      output: { before: priorGain, after: cacheGain, improved: evidenceImproved(priorGain, cacheGain) },
+      inputSummary: candidate.arxivId,
+      decision: formatEvidenceGain(priorGain, fetchGain),
+      output: {
+        ...diffEvidenceIds(beforeIds, hits.map((hit) => hit.chunkId)),
+        sufficiencyIds: matrix.rows.flatMap((row) => row.evidence.map((item) => item.chunkId)),
+        previousStatus: beforeStatus,
+        nextStatus: matrix.rows.map((row) => `${row.criterionId}:${row.status}`),
+        before: priorGain,
+        after: fetchGain,
+        improved,
+      },
       latencyMs: 0,
     });
-    priorGain = cacheGain;
+    priorGain = fetchGain;
+    return improved;
+  };
+
+  const reread = input.liveArxiv ? papersNeedingFullText(hits, focus) : [];
+  for (const arxivId of reread) {
+    if (deadlineAt - Date.now() <= FULL_TEXT_MIN_MS) break;
+    const candidate = await loadCachedCandidate(arxivId);
+    if (candidate) await readPaper(candidate, true);
   }
 
   if (gaps.length > 0 && input.liveArxiv && Date.now() < deadlineAt) {
@@ -169,7 +296,8 @@ export async function runAdaptiveRetrieval(input: {
         status: "error",
       });
     }
-    const known = new Set(hits.map((hit) => hit.arxivId).filter(Boolean));
+    // A paper held only as an abstract stays a candidate, because its full text may still help.
+    const known = new Set([...hits.filter(hasFullText).map((hit) => hit.arxivId), ...stats.papersFetched]);
     candidates = candidates.filter((candidate) => !known.has(candidate.arxivId));
     if (stats.liveSearch) {
       await input.tracer?.stage({
@@ -214,80 +342,7 @@ export async function runAdaptiveRetrieval(input: {
         stopReason = "sufficient evidence";
         break;
       }
-      const fetchStarted = Date.now();
-      const beforeIds = hits.map((hit) => hit.chunkId);
-      const beforeStatus = matrix.rows.map((row) => `${row.criterionId}:${row.status}`);
-      let payload;
-      try {
-        payload = await fetchArxivPaper(candidate.arxivId, {
-          preferFullText: deadlineAt - Date.now() > 8000,
-        });
-      } catch (err) {
-        await input.tracer?.stage({
-          stage: "selective_fetch",
-          moduleName: "arxivFetch",
-          inputSummary: candidate.arxivId,
-          decision: err instanceof Error ? err.message : String(err),
-          output: { arxivId: candidate.arxivId, fetchResult: "unavailable", stopReason: "fetch failure" },
-          latencyMs: Date.now() - fetchStarted,
-          status: "error",
-        });
-        payload = undefined;
-      }
-      const selection = selectCandidatePassages(candidate, payload);
-      const passages = selection.hits;
-      hits = mergeHits(hits, passages);
-      stats.papersFetched.push(candidate.arxivId);
-      queuePaperCache({ candidate, payload });
-      await input.tracer?.stage({
-        stage: "selective_fetch",
-        moduleName: "arxivFetch",
-        inputSummary: candidate.arxivId,
-        decision: `${passages.length} passages; permission=${candidate.sourcePermission}`,
-        output: {
-          arxivId: candidate.arxivId,
-          version: candidate.version,
-          fetchResult: selection.fetchResult,
-          availableSections: selection.availableSections,
-          extractedSections: selection.extractedSections,
-          selectedSections: selection.selectedSections,
-          truncated: selection.truncated,
-          passages: passages.map((hit) => hit.chunkId),
-          ...(payload?.extractionTrace ? { extraction: payload.extractionTrace } : {}),
-        },
-        latencyMs: Date.now() - fetchStarted,
-      });
-      const next = await reassess({
-        query: input.query,
-        profile: input.profile,
-        selected: input.selected,
-        hits,
-        evidence,
-        tracer: input.tracer,
-        budget: input.budget,
-      });
-      evidence = next.evidence;
-      matrix = next.matrix;
-      gaps = next.gaps;
-      const fetchGain = measureEvidence(matrix, hits, input.query);
-      const improved = evidenceImproved(priorGain, fetchGain);
-      await input.tracer?.stage({
-        stage: "evidence_diff",
-        moduleName: "evidenceGain",
-        inputSummary: candidate.arxivId,
-        decision: formatEvidenceGain(priorGain, fetchGain),
-        output: {
-          ...diffEvidenceIds(beforeIds, hits.map((hit) => hit.chunkId)),
-          sufficiencyIds: matrix.rows.flatMap((row) => row.evidence.map((item) => item.chunkId)),
-          previousStatus: beforeStatus,
-          nextStatus: matrix.rows.map((row) => `${row.criterionId}:${row.status}`),
-          before: priorGain,
-          after: fetchGain,
-          improved,
-        },
-        latencyMs: 0,
-      });
-      priorGain = fetchGain;
+      const improved = await readPaper(candidate, false);
       if (!improved) {
         stopReason = "no gain";
         break;

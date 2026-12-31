@@ -4,7 +4,10 @@ import type {
   MatrixRow,
   SelectedCriterion,
 } from "@/lib/research/types";
+import { fitRank } from "@/lib/research/phenomenon";
 import type { QueryTracer } from "@/lib/research/tracer";
+
+const MAX_ROW_EVIDENCE = 8;
 
 function excerptPolarity(text: string): "positive" | "negative" | "mixed" | "none" {
   const hay = text.toLowerCase();
@@ -83,14 +86,16 @@ export function assessEvidence(
     const rowsFor = evidence
       .filter((row) => row.criterionId === criterion.id)
       .sort((a, b) => {
-        if (!preferDomain || preferDomain === "general") return b.score - a.score;
+        // Live and knowledge base scores use different scales, so fit decides first.
+        const closer = fitRank(a.phenomenonFit) - fitRank(b.phenomenonFit) || b.score - a.score;
+        if (!preferDomain || preferDomain === "general") return closer;
         const pattern =
           preferDomain === "healthcare"
             ? /\b(health\s*care|healthcare|clinical (?:evaluation|setting|nlp|llm|trial)|medical (?:evaluation|llm|ai|nlp)|biomedical evaluation)\b/i
             : new RegExp(preferDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
         const aHit = pattern.test(`${a.title} ${a.excerpt}`) ? 1 : 0;
         const bHit = pattern.test(`${b.title} ${b.excerpt}`) ? 1 : 0;
-        return bHit - aHit || b.score - a.score;
+        return bHit - aHit || closer;
       });
     const covered = new Set(rowsFor.flatMap((row) => row.matchedRequirements));
     const needed = Math.min(2, criterion.evidence_requirements.length);
@@ -113,7 +118,7 @@ export function assessEvidence(
       question: criterion.question,
       applicability: criterion.applicability,
       status,
-      evidence: rowsFor.slice(0, 6),
+      evidence: rowsFor.slice(0, MAX_ROW_EVIDENCE),
       notes,
       evidenceScope: rowsFor.length ? "general" : "none",
       contextFit: rowsFor.length ? "indirect" : "none",

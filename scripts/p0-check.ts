@@ -202,7 +202,7 @@ async function main() {
       evidenceSufficient: false,
       contradictionsRepresented: true,
       limitationsCommunicated: true,
-      unsupportedClaims: ["judge bias"],
+      unsupportedClaims: [{ claim: "judge bias", reason: "No passage reports it.", passageIds: [] }],
       rubricCoverage: [],
       requiresRevision: true,
       notes: "unsupported",

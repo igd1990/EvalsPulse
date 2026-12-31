@@ -79,7 +79,9 @@ async function main() {
     evidenceSufficient: false,
     contradictionsRepresented: true,
     limitationsCommunicated: true,
-    unsupportedClaims: ["The best evaluator achieved 82.8% accuracy."],
+    unsupportedClaims: [
+      { claim: "The best evaluator achieved 82.8% accuracy.", reason: "No passage reports this number.", passageIds: ["c1"] },
+    ],
     rubricCoverage: [],
     requiresRevision: true,
     notes: "unsupported",

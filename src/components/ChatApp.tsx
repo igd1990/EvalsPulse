@@ -41,7 +41,7 @@ type ChatTurnView = {
   pipeline?: string;
   selectedCriteria?: Criterion[];
   evidenceMatrix?: { rows?: MatrixRow[] };
-  verification?: { requiresRevision?: boolean; notes?: string; unsupportedClaims?: string[] };
+  verification?: { requiresRevision?: boolean; notes?: string; unsupportedClaims?: Array<{ claim: string; reason: string; passageIds: string[] }> };
   gaps?: string[];
 };
 

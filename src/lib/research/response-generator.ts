@@ -4,16 +4,18 @@ import type {
   QueryProfile,
   SelectedCriterion,
 } from "@/lib/research/types";
+import { MAX_ANSWER_PASSAGES } from "@/lib/kb/passage-limits";
+import { passageText } from "@/lib/research/answer-passages";
 import { completeText } from "@/lib/research/llm";
 import type { QueryTracer } from "@/lib/research/tracer";
 import type { BudgetState } from "@/lib/research/budgets";
 
 function formatEvidence(hits: EvidenceHit[]): string {
   return hits
-    .slice(0, 12)
+    .slice(0, MAX_ANSWER_PASSAGES)
     .map(
       (hit, i) =>
-        `[${i + 1}] (${hit.citationKey}) ${hit.title} | section=${hit.sectionPath ?? "unknown"}\n${hit.text.slice(0, 1800)}`,
+        `[${i + 1}] (${hit.citationKey}) ${hit.title} | section=${hit.sectionPath ?? "unknown"}${hit.phenomenonFit ? ` | fit=${hit.phenomenonFit}` : ""}\n${passageText(hit)}`,
     )
     .join("\n\n");
 }
@@ -61,6 +63,7 @@ export async function synthesizeAnswer(input: {
   tracer?: QueryTracer;
   budget?: BudgetState;
   revisionNotes?: string;
+  studyLimit?: string | null;
 }): Promise<{ answer: string; model: string | null }> {
   const t0 = Date.now();
   const generated = await completeText({
@@ -75,11 +78,13 @@ export async function synthesizeAnswer(input: {
       "Disclose unresolved gaps and conflicts. Do not invent evidence.",
       "If a required criterion is missing or partial, say that retrieval did not establish the claim for this query.",
       "Distinguish general evaluation evidence from evidence that applies to the query domain.",
+      "fit=broader means the study changed more than the question asks about: report its results and state what it cannot show.",
     ].join(" "),
     context: {
-      evidenceIds: input.hits.slice(0, 12).map((hit) => hit.chunkId),
-      excerptChars: input.hits.slice(0, 12).map((hit) => Math.min(hit.text.length, 1800)),
-      truncated: input.hits.length > 12 || input.hits.some((hit) => hit.text.length > 1800),
+      evidenceIds: input.hits.slice(0, MAX_ANSWER_PASSAGES).map((hit) => hit.chunkId),
+      excerptChars: input.hits.slice(0, MAX_ANSWER_PASSAGES).map((hit) => passageText(hit).length),
+      truncated:
+        input.hits.length > MAX_ANSWER_PASSAGES || input.hits.some((hit) => hit.text.length > passageText(hit).length),
     },
     user: [
       `Question: ${input.query}`,
@@ -90,6 +95,7 @@ export async function synthesizeAnswer(input: {
         .join("\n")}`,
       `Evidence matrix:\n${formatMatrix(input.matrix)}`,
       `Evidence:\n${formatEvidence(input.hits)}`,
+      input.studyLimit ?? "",
       input.revisionNotes ? `Verifier notes:\n${input.revisionNotes}` : "",
       "Write a grounded answer with [n] citations.",
     ]

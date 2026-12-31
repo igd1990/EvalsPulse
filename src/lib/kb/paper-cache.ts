@@ -4,6 +4,7 @@ import { embedMissingChunks } from "@/lib/kb/embed";
 import { tokenize } from "@/lib/kb/tokens";
 import type { EvidenceHit } from "@/lib/kb/retrieve";
 import type { ArxivCandidate } from "@/lib/kb/arxiv-search";
+import { classifyText, isFinding, type PhenomenonFocus } from "@/lib/research/phenomenon";
 import type { ArxivPaperPayload } from "@/lib/kb/arxiv-fetch";
 import {
   extractionNotesIndicateAr5iv,
@@ -38,10 +39,17 @@ function scoreText(query: string, title: string, text: string): number {
   return terms.reduce((score, term) => score + (hay.includes(term) ? 1 : 0), 0);
 }
 
-export async function searchPaperCache(query: string, limit = 8): Promise<EvidenceHit[]> {
+const MAX_HITS_PER_PAPER = 4;
+const FINDING_BONUS = 10;
+
+export async function searchPaperCache(
+  query: string,
+  limit = 8,
+  focus: PhenomenonFocus | null = null,
+): Promise<EvidenceHit[]> {
   const docs = await prisma.researchDocument.findMany({
     where: { tagsJson: { contains: CACHE_TAG } },
-    include: { chunks: { orderBy: { chunkIndex: "asc" }, take: 4 } },
+    include: { chunks: { orderBy: { chunkIndex: "asc" } } },
     take: 200,
   });
   const hits: EvidenceHit[] = [];
@@ -51,17 +59,20 @@ export async function searchPaperCache(query: string, limit = 8): Promise<Eviden
       : doc.abstract
         ? [{ id: `${doc.id}-abstract`, chunkIndex: 0, sectionPath: "abstract", text: doc.abstract }]
         : [];
+    const found: EvidenceHit[] = [];
     for (const chunk of chunks) {
-      const score = scoreText(query, doc.title, chunk.text);
-      if (score <= 0) continue;
-      hits.push({
+      const lexical = scoreText(query, doc.title, chunk.text);
+      if (lexical <= 0) continue;
+      const rated = focus ? classifyText({ title: doc.title, sectionPath: chunk.sectionPath, text: chunk.text }, focus) : null;
+      const score = lexical + (isFinding(rated?.fit) ? FINDING_BONUS : 0);
+      found.push({
         chunkId: chunk.id,
         documentId: doc.id,
         chunkIndex: chunk.chunkIndex,
         sectionPath: chunk.sectionPath,
         text: chunk.text,
         score,
-        lexicalScore: score,
+        lexicalScore: lexical,
         vectorScore: 0,
         title: doc.title,
         arxivId: doc.arxivId,
@@ -71,10 +82,29 @@ export async function searchPaperCache(query: string, limit = 8): Promise<Eviden
         citationKey: doc.arxivId
           ? `arXiv:${doc.arxivId}#${chunk.sectionPath ?? "chunk"}-${chunk.chunkIndex}`
           : `${doc.id}#${chunk.chunkIndex}`,
+        contentLevel: doc.contentLevel,
       });
     }
+    hits.push(...found.sort((a, b) => b.score - a.score).slice(0, MAX_HITS_PER_PAPER));
   }
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+/** Rebuilds the search result for a stored paper, so its full text can be requested by id. */
+export async function loadCachedCandidate(arxivId: string): Promise<ArxivCandidate | null> {
+  const doc = await prisma.researchDocument.findFirst({ where: { arxivId } });
+  if (!doc) return null;
+  return {
+    arxivId,
+    title: doc.title,
+    abstract: doc.abstract ?? "",
+    authors: JSON.parse(doc.authorsJson) as string[],
+    publishedAt: doc.year ? new Date(Date.UTC(doc.year, 0, 1)) : null,
+    version: doc.version,
+    primaryUrl: doc.primaryUrl,
+    licenseUrl: null,
+    sourcePermission: doc.sourcePermission as ArxivCandidate["sourcePermission"],
+  };
 }
 
 import { selectCandidatePassages, type PassageSelection } from "@/lib/kb/paper-passages";

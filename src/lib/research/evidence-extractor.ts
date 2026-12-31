@@ -1,5 +1,6 @@
 import type { EvidenceHit } from "@/lib/kb/retrieve";
 import type { EvidenceRecord, SelectedCriterion } from "@/lib/research/types";
+import { isFinding } from "@/lib/research/phenomenon";
 import type { QueryTracer } from "@/lib/research/tracer";
 
 function requirementHits(text: string, requirements: string[]): string[] {
@@ -27,7 +28,8 @@ export function extractEvidence(
         .split(/\W+/)
         .filter((term) => term.length > 5);
       const termHits = questionTerms.filter((term) => hay.includes(term)).length;
-      if (matched.length === 0 && termHits < 2) continue;
+      const testsPhenomenon = isFinding(hit.phenomenonFit) && hit.phenomenonCriteria?.includes(criterion.id);
+      if (!testsPhenomenon && matched.length === 0 && termHits < 2) continue;
       records.push({
         criterionId: criterion.id,
         chunkId: hit.chunkId,
@@ -40,6 +42,7 @@ export function extractEvidence(
         excerpt: hit.text.slice(0, 500),
         score: hit.score,
         matchedRequirements: matched,
+        ...(hit.phenomenonFit ? { phenomenonFit: hit.phenomenonFit } : {}),
       });
     }
   }
@@ -62,7 +65,7 @@ export function mergeAndDeduplicate(
   for (const row of [...existing, ...incoming]) {
     const key = `${row.criterionId}:${row.chunkId}`;
     const prev = map.get(key);
-    if (!prev || row.score > prev.score) map.set(key, row);
+    if (!prev || row.score >= prev.score) map.set(key, row);
   }
   return [...map.values()];
 }

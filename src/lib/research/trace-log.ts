@@ -79,6 +79,12 @@ const STAGE_TITLES: Record<string, string> = {
   live_search: "Live arXiv search",
   candidate_ranking: "Candidate ranking",
   selective_fetch: "Paper fetch",
+  paper_chunk: "Paper blocks",
+  paper_table_extract: "Paper tables",
+  paper_passage_rank: "Passage ranking",
+  paper_result_select: "Finding selection",
+  evidence_phenomenon_classify: "Phenomenon fit",
+  evidence_context_diff: "Evidence shown to each stage",
   adaptive_retrieval: "Adaptive retrieval",
   cache_write: "Cache write",
   synthesis: "Answer writing",
@@ -230,7 +236,83 @@ function matrixLines(rows: MatrixView[], kind: "relevance" | "sufficiency"): str
   return lines;
 }
 
+function asRows(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.map(asRecord).filter((row) => row !== null) : [];
+}
+
+function listOf(value: unknown): string {
+  return Array.isArray(value) ? value.map(String).join("; ") : "";
+}
+
+function rejectedClaimLines(value: unknown): string[] {
+  return asRows(value).flatMap((row) => [
+    row.claim ? `Rejected claim: ${String(row.claim)}` : "Rejected: the draft as a whole",
+    `  Why: ${String(row.reason ?? "")}`,
+    `  Checked against: ${listOf(row.passageIds) || "no passage named"}`,
+  ]);
+}
+
+function rankedLines(rows: Record<string, unknown>[], limit: number): string[] {
+  return rows.slice(0, limit).flatMap((row) => [
+    `${String(row.label ?? row.id)} (${String(row.section ?? "")}): ${String(row.phenomenonFit ?? "not rated")}, score ${String(row.score)}${row.selectedAs ? `, selected as ${String(row.selectedAs)}` : ""}`,
+    `  Why: ${listOf(row.reasons)}`,
+  ]);
+}
+
+function paperLines(stage: string, decision: string, output: unknown): string[] | null {
+  const result = asRecord(output);
+  if (!result) return null;
+  if (stage === "paper_chunk") {
+    return [decision, ...asRows(result.sections).map((row) => `  ${String(row.section)}: ${String(row.blocks)} blocks`)];
+  }
+  if (stage === "paper_table_extract") {
+    return [
+      decision,
+      ...asRows(result.tables).map(
+        (row) =>
+          `  ${String(row.label ?? "Unnumbered table")}: ${String(row.phenomenonFit ?? "not rated")}, ${row.selected ? "selected" : "not selected"}. ${shortExcerpt(String(row.caption ?? ""))}`,
+      ),
+    ];
+  }
+  if (stage === "paper_passage_rank") return [decision, ...rankedLines(asRows(result.ranked), 15)];
+  if (stage === "paper_result_select") {
+    return [
+      decision,
+      ...asRows(result.passages).map(
+        (row) => `  ${String(row.id)} ${String(row.role)}, ${String(row.section)}: ${String(row.phenomenonFit ?? "not rated")}. ${String(row.reason ?? "")}`,
+      ),
+      "Selected findings:",
+      ...rankedLines(asRows(result.selected), 12),
+      "Findings left out:",
+      ...rankedLines(asRows(result.rejected), 12),
+    ];
+  }
+  if (stage === "evidence_phenomenon_classify") {
+    return [
+      `Phenomenon: ${String(result.label ?? "")} (${listOf(result.rubricIds) || "no rubric"})`,
+      decision,
+      ...asRows(result.passages).map((row) => `  ${String(row.key)}: ${String(row.phenomenonFit)}. ${String(row.reason ?? "")}`),
+    ];
+  }
+  if (stage === "evidence_context_diff") {
+    return [
+      decision,
+      ...["sufficiency", "synthesis", "verification"].map((name) => {
+        const context = asRecord(result[name]);
+        const chars = Array.isArray(context?.passageChars) ? context.passageChars.reduce((sum, n) => sum + Number(n), 0) : 0;
+        return `  ${name}: ${Array.isArray(context?.passageIds) ? context.passageIds.length : 0} passages, ${chars} characters`;
+      }),
+      listOf(result.onlySufficiency) ? `  Only in sufficiency: ${listOf(result.onlySufficiency)}` : "",
+      listOf(result.onlyAnswer) ? `  Only in the answer: ${listOf(result.onlyAnswer)}` : "",
+      listOf(result.shortened) ? `  Different length: ${listOf(result.shortened)}` : "",
+    ].filter(Boolean);
+  }
+  return null;
+}
+
 function humanDecision(stage: string, decision: string, output: unknown): string[] {
+  const paper = paperLines(stage, decision, output);
+  if (paper) return paper;
   if (stage === "follow_up_rewrite" || stage === "follow_up_resolution") {
     const result = asRecord(output);
     if (result) {
@@ -336,7 +418,10 @@ function humanDecision(stage: string, decision: string, output: unknown): string
       result.reason ? String(result.reason) : "",
     ].filter(Boolean);
   }
-  if (stage === "claim_lifecycle" || stage === "claim_extract" || stage === "claim_verify" || stage === "claim_reverify") {
+  if (stage === "claim_verify" || stage === "claim_reverify") {
+    return [decision, ...rejectedClaimLines(asRecord(output)?.rejected)];
+  }
+  if (stage === "claim_lifecycle" || stage === "claim_extract") {
     return [decision];
   }
   if (stage === "llm_context") {
@@ -429,7 +514,7 @@ function humanDecision(stage: string, decision: string, output: unknown): string
       lines.push(`Why: ${result.notes.trim()}`);
     }
     if (result && Array.isArray(result.unsupportedClaims) && result.unsupportedClaims.length) {
-      lines.push(`Unsupported claims: ${result.unsupportedClaims.map(String).join("; ")}`);
+      lines.push(...rejectedClaimLines(result.unsupportedClaims));
     }
     return lines;
   }

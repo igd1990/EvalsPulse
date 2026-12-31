@@ -102,11 +102,11 @@ async function liveEvidenceFlipCheck() {
     payload,
   );
   assert(payload.fetchResult === "html" || payload.fetchResult === "pdf", "live fetch should return html or pdf");
+  const paperSections = selection.selectedSections.filter((section) => section !== "abstract");
+  assert(paperSections.length > 0, "live selection has only the abstract");
   assert(
-    selection.selectedSections.some((section) =>
-      /introduction|evidenceflip|experiment|result|method/i.test(section),
-    ),
-    `live passages look like catalogue metadata: ${selection.selectedSections.join(", ")}`,
+    paperSections.every((section) => payload.blocks?.some((block) => section.startsWith(block.sectionPath))),
+    `live passages come from outside the paper's sections: ${selection.selectedSections.join(", ")}`,
   );
   assert(
     !selection.selectedSections.some((section) => /submission history|access paper/i.test(section)),
